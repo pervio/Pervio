@@ -205,6 +205,7 @@ def _push_notify(title, body, thread="", device=""):
 
 sys.path.insert(0, SELF_DIR)
 from _pervio_lib import clamp_tier, run_child, DispatchError, push_lang, resolve_model, models_menu   # noqa: E402
+from _pervio_lib import WorktreeTurn, worktree_add   # noqa: E402
 
 
 # The words of every push this script sends, in the phone's language. Pure
@@ -740,7 +741,10 @@ def _run_fanout(s, prompt_tmpl, snap, snap_json, led, lock, save, wf, sid, backe
             return (False, "", "输出不符合契约(schema): %s; 纠错重试也失败: %s"
                     % (verr, err2), None)
         except DispatchError as de:
-            return (False, "", de.code, None)
+            # The code, then why — for a worktree that could not be made, git's own
+            # words. The bare code (`start_failed`) gave the person nothing to act on.
+            why = " ".join((de.detail or "").split())
+            return (False, "", ("%s: %s" % (de.code, why))[:300] if why else de.code, None)
         except Exception as e:                # a child must never crash the whole fan-out
             return (False, "", str(e)[:120], None)
 
@@ -1826,11 +1830,9 @@ def _run_wf(wf, rd):
     if iso:
         rc, ref, _ = _git(top, "symbolic-ref", "-q", "HEAD")
         base_ref = ref or ""          # "" = detached HEAD -> merge-back disabled
-        _git(top, "worktree", "prune")
-        rc, _, e = _git(top, "worktree", "add", integ_wt, "-b", iso_branch, iso["base"])
-        if rc != 0:
+        with WorktreeTurn(_git, top):
             _git(top, "worktree", "prune")
-            rc, _, e = _git(top, "worktree", "add", integ_wt, "-b", iso_branch, iso["base"])
+        rc, e = worktree_add(_git, top, integ_wt, iso["base"], iso_branch)
         if rc != 0:
             # Never silently degrade to shared (that's the clobber this exists to
             # stop) — fail the whole run with git's own words.
@@ -1888,12 +1890,9 @@ def _run_wf(wf, rd):
             if rc != 0:
                 fail_early = "isolation error: %s" % (e or "no integration tip")
             else:
-                add = (["worktree", "add", "--detach", wt, tip] if reader
-                       else ["worktree", "add", wt, "-b", stepbr, tip])
-                rc, _, e = _git(top, *add)
-                if rc != 0:           # stale registration from a crash: prune, retry once
-                    _git(top, "worktree", "prune")
-                    rc, _, e = _git(top, *add)
+                # In the repository's turn, and retried so that it can succeed: steps
+                # that start together add their worktrees together (see WorktreeTurn).
+                rc, e = worktree_add(_git, top, wt, tip, None if reader else stepbr)
                 if rc != 0:
                     fail_early = "could not create worktree: %s" % (e or "git error")
             if not fail_early and os.path.exists(os.path.join(wt, ".gitmodules")):
@@ -2195,7 +2194,7 @@ def _run_wf(wf, rd):
         # Cleanup: successful worktrees go away (branch kept as audit); failed ones
         # stay under the run dir for inspection until the run is deleted.
         if iso_step and ok:
-            with git_lock:
+            with git_lock, WorktreeTurn(_git, top):
                 _git(top, "worktree", "remove", "--force", wt)
                 if not reader and head:
                     rc, cur, _ = _git(top, "rev-parse", "--verify", "refs/heads/" + stepbr)
@@ -2322,7 +2321,7 @@ def _run_wf(wf, rd):
                             (em or "fast-forward refused").splitlines()[-1], iso_branch)
         if keep_note and not g["merged"]:
             g["note"] = (g["note"] + "; " + keep_note)
-        with git_lock:
+        with git_lock, WorktreeTurn(_git, top):
             # The integration worktree always goes; its branch (and the step
             # branches) survive UNLESS everything merged — then they're redundant
             # (all commits reachable from the user's branch) and get deleted.
@@ -2949,12 +2948,13 @@ def _delete_run(wf, rd):
     rc, top, _ = _git(os.path.realpath(_expand_dir(led.get("dir", "~"))),
                       "rev-parse", "--show-toplevel")
     if rc == 0 and top:
-        _git(top, "worktree", "prune")
-        _, refs, _ = _git(top, "for-each-ref", "--format=%(refname:short)",
-                          "refs/heads/pervio/wf-%s/" % wf)
-        for br in refs.splitlines():
-            if br.strip():
-                _git(top, "branch", "-D", br.strip())
+        with WorktreeTurn(_git, top):     # another run may be adding its worktrees here now
+            _git(top, "worktree", "prune")
+            _, refs, _ = _git(top, "for-each-ref", "--format=%(refname:short)",
+                              "refs/heads/pervio/wf-%s/" % wf)
+            for br in refs.splitlines():
+                if br.strip():
+                    _git(top, "branch", "-D", br.strip())
     _sweep_conversations(wf, led, codex_threads)
     return residue
 

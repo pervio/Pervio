@@ -97,6 +97,27 @@ final class LiveActivityPushTests: XCTestCase {
         XCTAssertTrue(fake.calls.isEmpty, "no SSH at all: \(fake.calls)")
     }
 
+    /// "Only when opened": no token of this phone's goes to a computer — not
+    /// the device's, and not a card's either. (A card that was already up when
+    /// the setting changed can still be handed a rotated token.)
+    func testUpload_onlyWhenOpenedHandsTheComputerNothing() async {
+        let fake = FakeSSH()
+        let (token, _) = sampleToken()
+        let did = await LiveActivityTokenStore(ssh: fake, mode: { .onOpen })
+            .upload(token: token, runId: "run7", profile: TestFactory.profile(), secret: "pw")
+        XCTAssertFalse(did)
+        XCTAssertTrue(fake.calls.isEmpty, "no SSH at all: \(fake.calls)")
+        // The other two modes still publish it: the card's end push carries no
+        // words of the task, only "Done" / "Ended".
+        for mode in [NotificationMode.full, .noContent] {
+            let on = FakeSSH()
+            on.script("push/liveactivity", "")
+            let sent = await LiveActivityTokenStore(ssh: on, mode: { mode })
+                .upload(token: token, runId: "run7", profile: TestFactory.profile(), secret: "pw")
+            XCTAssertTrue(sent, "\(mode)")
+        }
+    }
+
     func testUpload_noSecretIsASilentNoOp() async {
         let fake = FakeSSH()
         let (token, _) = sampleToken()

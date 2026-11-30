@@ -11,6 +11,26 @@ import XCTest
 @MainActor
 final class PushTokenUploadTests: XCTestCase {
 
+    /// What the computer prints once it has read its own state back and found
+    /// what was asked for. A write is only remembered when this comes back.
+    private static let synced = PushTokenStore.syncedMarker + "\n"
+
+    /// The notification setting these tests run under is the default one
+    /// (`full`) unless a test passes another: the real key is cleared for the
+    /// test and put back after, so a setting left on the simulator by hand (or
+    /// by a UI test) cannot change what is asserted here.
+    private var savedMode: Any?
+    override func setUp() {
+        super.setUp()
+        savedMode = UserDefaults.standard.object(forKey: NotificationMode.defaultsKey)
+        UserDefaults.standard.removeObject(forKey: NotificationMode.defaultsKey)
+    }
+    override func tearDown() {
+        if let savedMode { UserDefaults.standard.set(savedMode, forKey: NotificationMode.defaultsKey) }
+        else { UserDefaults.standard.removeObject(forKey: NotificationMode.defaultsKey) }
+        super.tearDown()
+    }
+
     /// A fresh UserDefaults per test so the "last uploaded" memo never leaks
     /// between cases (or from a previous run of the suite).
     private func freshDefaults() -> UserDefaults {
@@ -33,7 +53,7 @@ final class PushTokenUploadTests: XCTestCase {
 
     func testUpload_writesHexTokenToTheDeviceFileOverSSH() async {
         let fake = FakeSSH()
-        fake.script("push/tokens", "")          // the write command answers empty
+        fake.script("push/tokens", Self.synced)          // the write command answers empty
         let (token, hex) = sampleToken()
 
         let did = await store(fake, defaults: freshDefaults())
@@ -61,7 +81,7 @@ final class PushTokenUploadTests: XCTestCase {
 
     func testUpload_skipsWhenTokenUnchanged() async {
         let fake = FakeSSH()
-        fake.script("push/tokens", "")
+        fake.script("push/tokens", Self.synced)
         let defaults = freshDefaults()
         let (token, _) = sampleToken()
         let profile = TestFactory.profile()
@@ -73,7 +93,7 @@ final class PushTokenUploadTests: XCTestCase {
         // A brand-new store instance (as on the next launch) with the SAME defaults
         // and the SAME token AND language must NOT open a connection at all.
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let second = await store(fake2, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh")
         XCTAssertFalse(second, "an unchanged token+language must be a no-op")
@@ -86,7 +106,7 @@ final class PushTokenUploadTests: XCTestCase {
         let defaults = freshDefaults()
         let (token, _) = sampleToken()
         let fake = FakeSSH()
-        fake.script("push/tokens", "")
+        fake.script("push/tokens", Self.synced)
         let macbook = TestFactory.profile()
         let first = await store(fake, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: macbook, secret: "pw", lang: "zh")
@@ -95,7 +115,7 @@ final class PushTokenUploadTests: XCTestCase {
         mini.host = "mini.invalid"
         XCTAssertNotEqual(mini.id, macbook.id, "two servers, two ids")
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let second = await store(fake2, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: mini, secret: "pw", lang: "zh")
         XCTAssertTrue(second, "the same token must be uploaded again to a server that never got it")
@@ -113,7 +133,7 @@ final class PushTokenUploadTests: XCTestCase {
         // the old memo (hex only) would have skipped it and left the Mac speaking
         // the wrong language forever.
         let fake = FakeSSH()
-        fake.script("push/tokens", "")
+        fake.script("push/tokens", Self.synced)
         let defaults = freshDefaults()
         let (token, hex) = sampleToken()
         let profile = TestFactory.profile()
@@ -122,7 +142,7 @@ final class PushTokenUploadTests: XCTestCase {
             .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh")
 
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let did = await store(fake2, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "en")
         XCTAssertTrue(did, "a language flip must re-sync even though the token is unchanged")
@@ -150,12 +170,12 @@ final class PushTokenUploadTests: XCTestCase {
         XCTAssertTrue(bare.calls.isEmpty, "\(bare.calls)")
 
         let fake = FakeSSH()
-        fake.script("push/tokens", "")
+        fake.script("push/tokens", Self.synced)
         _ = await store(fake, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh")
 
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let did = await store(fake2, defaults: defaults)
             .resyncLanguageIfNeeded(profile: profile, secret: "pw", lang: "en")
         XCTAssertTrue(did, "the toggle changed the language — must sync now, not next launch")
@@ -164,7 +184,7 @@ final class PushTokenUploadTests: XCTestCase {
         XCTAssertTrue(cmd.contains(hex), "the remembered token rides along: \(cmd)")
 
         let fake3 = FakeSSH()
-        fake3.script("push/tokens", "")
+        fake3.script("push/tokens", Self.synced)
         let again = await store(fake3, defaults: defaults)
             .resyncLanguageIfNeeded(profile: profile, secret: "pw", lang: "en")
         XCTAssertFalse(again, "same language again must be a no-op")
@@ -173,7 +193,7 @@ final class PushTokenUploadTests: XCTestCase {
 
     func testUpload_reuploadsWhenTokenRotates() async {
         let fake = FakeSSH()
-        fake.script("push/tokens", "")
+        fake.script("push/tokens", Self.synced)
         let defaults = freshDefaults()
         let profile = TestFactory.profile()
 
@@ -185,7 +205,7 @@ final class PushTokenUploadTests: XCTestCase {
         let token2 = Data(Array(repeating: UInt8(0xAB), count: 32))
         let hex2 = token2.map { String(format: "%02x", $0) }.joined()
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let did = await store(fake2, defaults: defaults)
             .uploadIfNeeded(deviceToken: token2, profile: profile, secret: "pw")
 
@@ -218,10 +238,198 @@ final class PushTokenUploadTests: XCTestCase {
 
         // …and must NOT record the token as uploaded, so the next launch retries.
         let fake2 = FakeSSH()
-        fake2.script("push/tokens", "")
+        fake2.script("push/tokens", Self.synced)
         let retry = await store(fake2, defaults: defaults)
             .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw")
         XCTAssertTrue(retry, "a token that failed to upload must be retried, not remembered")
+    }
+
+    // MARK: - How much the phone is told (NotificationMode) is WHERE the token is put
+
+    /// "No content": the token is filed in `tokens-nocontent/`, where the
+    /// computer's `pervio-push` sends it one fixed sentence in place of every
+    /// title and body. The file in `tokens/` has to go, and go FIRST — were the
+    /// new write to fail afterwards, the computer must be left sending this
+    /// phone nothing, not still sending it the words.
+    func testNoContent_filesTheTokenInItsOwnDirectoryAndRemovesTheFullOneFirst() async {
+        let fake = FakeSSH()
+        fake.script("push/tokens", Self.synced)
+        let (token, hex) = sampleToken()
+
+        let did = await store(fake, defaults: freshDefaults())
+            .uploadIfNeeded(deviceToken: token, profile: TestFactory.profile(),
+                            secret: "pw", lang: "zh", mode: .noContent)
+
+        XCTAssertTrue(did)
+        let cmd = fake.commandCalls(containing: "push/tokens").first ?? ""
+        XCTAssertTrue(cmd.contains("printf '%s' '\(hex)' > ~/.pervio/push/tokens-nocontent/'DEVICE-1'"),
+                      "the token goes where pervio-push reads no-content phones from: \(cmd)")
+        XCTAssertFalse(cmd.contains("> ~/.pervio/push/tokens/'DEVICE-1'"),
+                       "and is NOT written where it would be sent the words: \(cmd)")
+        let removal = cmd.range(of: "rm -f ~/.pervio/push/tokens/'DEVICE-1'")
+        let write = cmd.range(of: "printf '%s' '\(hex)'")
+        XCTAssertNotNil(removal, "the full-content file must be removed: \(cmd)")
+        if let removal, let write {
+            XCTAssertTrue(removal.lowerBound < write.lowerBound,
+                          "removed BEFORE the new one is written, never after: \(cmd)")
+        }
+        XCTAssertTrue(cmd.contains("chmod 700 ~/.pervio/push ~/.pervio/push/tokens-nocontent"),
+                      "a push token is a bearer credential — its directory is 0700: \(cmd)")
+    }
+
+    /// The other way round: back to "full", the no-content file must not be
+    /// left behind (pervio-push treats a token found in both as no-content).
+    func testFull_removesTheNoContentFile() async {
+        let fake = FakeSSH()
+        fake.script("push/tokens", Self.synced)
+        let (token, hex) = sampleToken()
+        _ = await store(fake, defaults: freshDefaults())
+            .uploadIfNeeded(deviceToken: token, profile: TestFactory.profile(),
+                            secret: "pw", lang: "zh", mode: .full)
+        let cmd = fake.commandCalls(containing: "push/tokens").first ?? ""
+        XCTAssertTrue(cmd.contains("rm -f ~/.pervio/push/tokens-nocontent/'DEVICE-1'"), cmd)
+        XCTAssertTrue(cmd.contains("printf '%s' '\(hex)' > ~/.pervio/push/tokens/'DEVICE-1'"), cmd)
+    }
+
+    /// Changing the setting has no APNs callback to ride on: the computer is
+    /// brought to the new mode with the token remembered from the last one.
+    func testCatchUp_movesARememberedTokenWhenTheModeChanges() async {
+        let defaults = freshDefaults()
+        let (token, hex) = sampleToken()
+        let profile = TestFactory.profile()
+        let fake = FakeSSH()
+        fake.script("push/tokens", Self.synced)
+        _ = await store(fake, defaults: defaults)
+            .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh", mode: .full)
+
+        let s = store(FakeSSH(), defaults: defaults)
+        XCTAssertEqual(s.told(profile), .full)
+        XCTAssertTrue(s.isBehind(profile, mode: .noContent), "it still holds a full-content token")
+        XCTAssertFalse(s.isBehind(profile, mode: .full))
+
+        let fake2 = FakeSSH()
+        fake2.script("push/tokens", Self.synced)
+        let moved = await store(fake2, defaults: defaults)
+            .catchUp(profile: profile, secret: "pw", lang: "zh", mode: .noContent)
+        XCTAssertTrue(moved)
+        let cmd = fake2.commandCalls(containing: "push/tokens").first ?? ""
+        XCTAssertTrue(cmd.contains("printf '%s' '\(hex)' > ~/.pervio/push/tokens-nocontent/'DEVICE-1'"), cmd)
+        XCTAssertEqual(store(FakeSSH(), defaults: defaults).told(profile), .noContent)
+
+        // Told once; nothing more to say.
+        let fake3 = FakeSSH()
+        let again = await store(fake3, defaults: defaults)
+            .catchUp(profile: profile, secret: "pw", lang: "zh", mode: .noContent)
+        XCTAssertFalse(again)
+        XCTAssertTrue(fake3.calls.isEmpty, "\(fake3.calls)")
+    }
+
+    /// "Only when opened": this phone's token is taken away from BOTH places,
+    /// and nothing is written.
+    func testOnOpen_takesTheTokenAwayFromBothDirectories() async {
+        let defaults = freshDefaults()
+        let (token, hex) = sampleToken()
+        let profile = TestFactory.profile()
+        let fake = FakeSSH()
+        fake.script("push/tokens", Self.synced)
+        _ = await store(fake, defaults: defaults)
+            .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh", mode: .noContent)
+
+        let fake2 = FakeSSH()
+        fake2.script("push/tokens", Self.synced)
+        let gone = await store(fake2, defaults: defaults)
+            .catchUp(profile: profile, secret: "pw", lang: "zh", mode: .onOpen)
+        XCTAssertTrue(gone)
+        let cmd = fake2.commandCalls(containing: "push/tokens").first ?? ""
+        XCTAssertTrue(cmd.contains("rm -f ~/.pervio/push/tokens/'DEVICE-1' ~/.pervio/push/tokens-nocontent/'DEVICE-1'"), cmd)
+        XCTAssertFalse(cmd.contains(hex), "taking a token away sends no token: \(cmd)")
+        XCTAssertFalse(cmd.contains("printf"), "nothing is written: \(cmd)")
+        let after = store(FakeSSH(), defaults: defaults)
+        XCTAssertEqual(after.told(profile), .onOpen)
+        XCTAssertFalse(after.isBehind(profile, mode: .onOpen))
+        XCTAssertTrue(after.isBehind(profile, mode: .full),
+                      "turned back on, this computer is owed the token again")
+    }
+
+    /// A computer this install never gave a token to holds nothing of ours:
+    /// there is nothing to take away, and no connection is opened to say so.
+    func testOnOpen_aComputerThatNeverHadTheTokenIsLeftAlone() async {
+        let fake = FakeSSH()
+        let s = store(fake, defaults: freshDefaults())
+        let profile = TestFactory.profile()
+        XCTAssertNil(s.told(profile))
+        XCTAssertFalse(s.isBehind(profile, mode: .onOpen))
+        let did = await s.catchUp(profile: profile, secret: "pw", lang: "zh", mode: .onOpen)
+        XCTAssertFalse(did)
+        XCTAssertTrue(fake.calls.isEmpty, "\(fake.calls)")
+    }
+
+    /// The memo is what Settings reads to say "this computer has been told", so
+    /// it may only record what the computer CONFIRMED. A command that ran but
+    /// did not end on the marker (a full disk, a directory we cannot write) is
+    /// not remembered: the computer stays behind, and is tried again.
+    func testSync_aWriteTheComputerDidNotConfirmIsNotRemembered() async {
+        let defaults = freshDefaults()
+        let (token, _) = sampleToken()
+        let profile = TestFactory.profile()
+        let fake = FakeSSH()
+        fake.script("push/tokens", Self.synced)
+        _ = await store(fake, defaults: defaults)
+            .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh", mode: .full)
+
+        for answer in ["", PushTokenStore.unsyncedMarker + "\n"] {
+            let silent = FakeSSH()
+            silent.script("push/tokens", answer)
+            let did = await store(silent, defaults: defaults)
+                .catchUp(profile: profile, secret: "pw", lang: "zh", mode: .noContent)
+            XCTAssertFalse(did, "answer \(answer.debugDescription) is not a confirmation")
+            XCTAssertTrue(silent.calls.contains("disconnect"), "must not leak the connection")
+            XCTAssertEqual(store(FakeSSH(), defaults: defaults).told(profile), .full,
+                           "still recorded as holding the full-content token")
+            XCTAssertTrue(store(FakeSSH(), defaults: defaults).isBehind(profile, mode: .noContent))
+        }
+
+        // And out of reach is the same: behind, not forgotten.
+        let dead = FakeSSH()
+        dead.connectError = FakeSSH.Boom(message: "server unreachable")
+        let did = await store(dead, defaults: defaults)
+            .catchUp(profile: profile, secret: "pw", lang: "zh", mode: .onOpen)
+        XCTAssertFalse(did)
+        XCTAssertTrue(store(FakeSSH(), defaults: defaults).isBehind(profile, mode: .onOpen))
+    }
+
+    /// An install from before the setting existed remembers `hex|lang`. That
+    /// has to read as "full", and — the token unchanged — cost no round trip:
+    /// an update must not re-file anything for people who never touch this.
+    func testMemo_fromBeforeTheSettingReadsAsFullAndCostsNothing() async {
+        let defaults = freshDefaults()
+        let (token, hex) = sampleToken()
+        let profile = TestFactory.profile()
+        defaults.set(hex + "|zh", forKey: "pervio.push.token.DEVICE-1.\(profile.id.uuidString)")
+
+        XCTAssertEqual(PushTokenStore.mode(ofMemo: hex + "|zh"), .full)
+        XCTAssertEqual(PushTokenStore.mode(ofMemo: hex + "|zh|nocontent"), .noContent)
+        XCTAssertEqual(PushTokenStore.mode(ofMemo: "off"), .onOpen)
+
+        let fake = FakeSSH()
+        let did = await store(fake, defaults: defaults)
+            .uploadIfNeeded(deviceToken: token, profile: profile, secret: "pw", lang: "zh", mode: .full)
+        XCTAssertFalse(did)
+        XCTAssertTrue(fake.calls.isEmpty, "\(fake.calls)")
+        // The old memo also carries the token a change of mode needs.
+        defaults.removeObject(forKey: "pervio.push.hex.DEVICE-1")
+        XCTAssertEqual(store(FakeSSH(), defaults: defaults).rememberedHex(for: profile), hex)
+    }
+
+    /// The readiness question is asked about THIS phone, not about any phone.
+    func testReadinessProbe_asksAboutThisDevice() async {
+        let fake = FakeSSH()
+        fake.script("pervio-push", "PERVIO-PUSH-READY\n")
+        _ = await store(fake, defaults: freshDefaults())
+            .probePushReadiness(profile: TestFactory.profile(), secret: "pw")
+        let cmd = fake.commandCalls(containing: "pervio-push").first ?? ""
+        XCTAssertTrue(cmd.contains("pervio-push check --device 'DEVICE-1'"), cmd)
+        CompletionNotifier.serverPush = .unknown
     }
 
     // MARK: - "Can the Mac reach this phone?" — the answer that stops the double

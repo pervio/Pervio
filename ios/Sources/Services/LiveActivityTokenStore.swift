@@ -31,8 +31,13 @@ final class LiveActivityTokenStore {
     /// The SSH seam — the real socket in the app, a `FakeSSH` in tests.
     private let ssh: any SSHCommanding
 
-    init(ssh: any SSHCommanding = SSHService()) {
+    /// The notification setting, read at each upload. A seam for tests.
+    private let mode: () -> NotificationMode
+
+    init(ssh: any SSHCommanding = SSHService(),
+         mode: @escaping () -> NotificationMode = { .current }) {
         self.ssh = ssh
+        self.mode = mode
     }
 
     /// Directory on the Mac. Unquoted `~` so the login shell expands it to the
@@ -72,6 +77,10 @@ final class LiveActivityTokenStore {
         let hex = PushTokenStore.hex(token)
         let id = Self.sanitizeRunId(runId)
         guard !hex.isEmpty, !id.isEmpty else { return false }
+        // "Only when opened": no token of this phone's goes to a computer — not
+        // the device's, and not a card's (one that was already up when the
+        // setting changed can still be handed a rotated token).
+        guard mode().usesRemote else { return false }
         return await run(Self.uploadCommand(hexToken: hex, runId: id),
                          profile: profile, secret: secret, what: "upload")
     }

@@ -75,6 +75,32 @@ final class CompletionNotifierTests: XCTestCase {
                       + "double the user reported: \(posted.map(\.content.title))")
     }
 
+    /// "Only when opened" (NotificationMode.onOpen): the person asked that no
+    /// computer push to this phone, so none does — and the app's banner is the
+    /// only notice there is, WHATEVER the last readiness probe said. A stale
+    /// `.ready` from before the setting was changed must not silence it.
+    func testOnlyWhenOpened_theAppBannersEvenThoughTheMacSaidItCouldPush() {
+        CompletionNotifier.mode = { .onOpen }
+        defer { CompletionNotifier.mode = { .current } }
+        for state in [CompletionNotifier.ServerPushState.ready, .unknown, .notReady] {
+            posted = []
+            CompletionNotifier.serverPush = state
+            CompletionNotifier.taskFinished(ok: true, project: "Pervio", summary: "改完了",
+                                            dedupeKey: freshKey(), serverPushes: true)
+            XCTAssertEqual(posted.count, 1, "with serverPush = \(state): no computer will push "
+                           + "to this phone, so this banner is the only one")
+        }
+        // The other two modes leave the ownership rule as it was.
+        for mode in [NotificationMode.full, .noContent] {
+            posted = []
+            CompletionNotifier.mode = { mode }
+            CompletionNotifier.serverPush = .ready
+            CompletionNotifier.taskFinished(ok: true, project: "Pervio", summary: "改完了",
+                                            dedupeKey: freshKey(), serverPushes: true)
+            XCTAssertTrue(posted.isEmpty, "\(mode): the computer still pushes, the app stands down")
+        }
+    }
+
     func testWorkflow_staysSilentWhenTheMacIsAlreadyPushing() {
         CompletionNotifier.serverPush = .ready
         CompletionNotifier.taskFinished(ok: true, project: "论文晨报", summary: "3 步全部完成",

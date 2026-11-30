@@ -232,8 +232,14 @@ start_http() {
   mkdir -p "$www"
   cat > "$www/index.html" <<HTML
 <!doctype html><html><head><meta charset="utf-8"><title>Pervio sandbox page</title></head>
-<body><h1>PERVIO_WEB_PAGE</h1><p id="token">$token</p><p><a href="/second.html">second page</a></p></body></html>
+<body><h1>PERVIO_WEB_PAGE</h1><p id="token">$token</p><p><a href="/second.html">second page</a></p>
+<p id="fetched"></p>
+<script>fetch('/fetched.txt').then(function (r) { return r.text() }).then(function (t) { document.getElementById('fetched').textContent = t })</script>
+</body></html>
 HTML
+  # What the page's own script asks for once it is shown: a request the page makes by itself, after the first one
+  # (the web preview lets through only what its own page asks for; this is how a test sees that a script's request is that).
+  printf 'PERVIO_WEB_FETCHED' > "$www/fetched.txt"
   cat > "$www/second.html" <<HTML
 <!doctype html><html><head><meta charset="utf-8"><title>Second</title></head><body><h1>PERVIO_WEB_SECOND</h1></body></html>
 HTML
@@ -277,6 +283,18 @@ stop_sshd() {  # $1 = pid file (default main), $2 = port
   printf '%s\n' "$pid"
 }
 
+# A sandbox folder is put in the Trash, not deleted, where there is one (a Mac): what was in it can still be
+# looked at, and a wrong path costs nothing that cannot be got back. Where there is no Trash (CI on Linux)
+# it is removed.
+put_away() {
+  [ -e "$1" ] || return 0
+  if [ -d "$HOME/.Trash" ]; then
+    local t="$HOME/.Trash/pervio-test-leftovers-$(date +%Y-%m-%d)"
+    mkdir -p "$t" && mv "$1" "$t/$(basename "$1")-$(date +%H%M%S)-$$" && return 0
+  fi
+  rm -rf "$1"
+}
+
 # ---------------------------------------------------------------------- start
 
 cmd_start() {
@@ -287,7 +305,7 @@ cmd_start() {
   fi
   cmd_check >/dev/null || { cmd_check; return 2; }
 
-  rm -rf "$ROOT"
+  put_away "$ROOT"
   mkdir -p "$SSH_DIR" "$AGENT_DIR" "$HOME_DIR/.pervio" "$PROJ_DIR" || die "cannot create sandbox at $ROOT"
   chmod 700 "$ROOT" "$SSH_DIR" "$HOME_DIR"
 
@@ -1129,7 +1147,7 @@ cmd_stop() {
   fi
   # Only ever removes the sandbox we created, and only if it looks like ours.
   case "$ROOT" in
-    */pervio-e2e-ios*) [ -d "$ROOT" ] && rm -rf "$ROOT" && say "e2e_ios: sandbox removed ($ROOT)" ;;
+    */pervio-e2e-ios*) [ -d "$ROOT" ] && put_away "$ROOT" && say "e2e_ios: sandbox removed ($ROOT)" ;;
     *) warn "e2e_ios: refusing to remove an unexpected root: $ROOT" ;;
   esac
 }

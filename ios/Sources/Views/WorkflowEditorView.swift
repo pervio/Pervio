@@ -70,7 +70,16 @@ struct DraftStep: Identifiable, Equatable {
     func toStep(validIds: Set<String>) -> WorkflowStep {
         var s = WorkflowStep(id: stepId, backend: backend, prompt: prompt,
                              dependsOn: dependsOn.filter { $0 != stepId && validIds.contains($0) }.sorted())
-        if backend == .codex {
+        // A shell step runs a line and no agent: it is written with nothing of
+        // an agent's — no permission, no model, no switch only a turn reads. Left
+        // in, a step once set to "reach the internet" and then made a shell line
+        // was still described by the market as reaching the internet (2026-11-27,
+        // the Android editor's rule, brought here so both phones write the same).
+        let cmd = isShell ? command.trimmed : ""
+        let agent = cmd.isEmpty
+        if !agent {
+            // nothing of an agent's
+        } else if backend == .codex {
             s.sandbox = sandbox
             let m = codexModel.trimmingCharacters(in: .whitespaces)
             if !m.isEmpty { s.model = m }
@@ -87,8 +96,7 @@ struct DraftStep: Identifiable, Equatable {
         }
         let v = verify.trimmingCharacters(in: .whitespacesAndNewlines)
         if !v.isEmpty { s.verify = v }
-        if allowNetwork && backend == .claude { s.allowNetwork = true }
-        let cmd = isShell ? command.trimmed : ""
+        if agent && allowNetwork && backend == .claude { s.allowNetwork = true }
         if !cmd.isEmpty { s.command = cmd }
         let d = dirOverride.trimmed
         if !d.isEmpty { s.dir = d }
@@ -107,7 +115,7 @@ struct DraftStep: Identifiable, Equatable {
                                       timeoutSec: fanoutTimeoutSec,
                                       tolerateAllFail: fanoutTolerateAllFail)
         }
-        if allowDispatch && backend == .claude { s.allowDispatch = true }
+        if agent && allowDispatch && backend == .claude { s.allowDispatch = true }
         if isOptional { s.isOptional = true }
         if let r = Int(retryText.trimmed), r > 0 { s.retry = r }
         if !cmd.isEmpty {

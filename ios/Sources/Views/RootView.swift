@@ -198,7 +198,13 @@ struct RootView: View {
             }
             // Another server became the home one (or the first was added): read it.
             // (Not at launch — opening the page is that read.)
-            .onChange(of: store.homeProfile?.id) { _, _ in refresher.refresh() }
+            .onChange(of: store.homeProfile?.id) { _, _ in
+                refresher.refresh()
+                // It may still hold what an earlier notification setting gave it
+                // (it was out of reach when the setting changed); it is in reach now.
+                let home = store.homeProfile
+                Task { await NotificationSync.homeChanged(to: home, secret: { store.secret(for: $0) }) }
+            }
             .id(uiLanguageRaw)   // language change → rebuild every L string
             .sheet(isPresented: $showingSettings) {
                 SettingsView()

@@ -86,6 +86,48 @@ new one is re-uploaded. Two phones are two files, and the Mac fans a push out to
 both. A push that arrives while the app is open is suppressed on purpose — the live
 app already shows that state, so it doesn't interrupt you.
 
+### How much a notification says (Settings → Notifications)
+
+A notification's words are written on the computer — the project's folder name and
+the first words of the task — and go to Apple in the clear, through the relay when
+there is no local key. The phone's owner chooses how much of that happens, and the
+choice is expressed by **where the phone puts its token**:
+
+| Setting | The phone's token is in | What `pervio-push send` does |
+| --- | --- | --- |
+| Full (the default) | `~/.pervio/push/tokens/<device>` | sends the title and body it was given |
+| No content | `~/.pervio/push/tokens-nocontent/<device>` | sends one fixed sentence in place of both (`bare_text`), in the phone's language; the thread id stays, so a tap still opens the right conversation |
+| Only when opened | neither | sends that phone nothing; the app registers for no remote notifications and posts its own banner when it is opened |
+
+It is decided in `send` because every sender's words pass through it (`pervio-run`,
+`pervio-approve`, `pervio-codex-app`, `pervio-group`, `pervio-orchestrate`); none of
+them knows or needs to know.
+
+A second directory rather than a flag beside the token, so that the choice fails
+closed. The scripts on a computer are re-paved by whichever phone connects, and an
+older app paves an older `pervio-push`. That script has never heard of
+`tokens-nocontent/`, finds no token for the phone, and sends nothing — where a flag
+it did not know to read would have been ignored, and the words sent after all.
+
+The phone moves its token with one command that removes the file in the other
+directory first and ends by reading the result back; it remembers a computer as told
+only when that came back. A computer that was out of reach when the setting changed
+still holds what the earlier setting gave it, and the app's Settings page names it
+until it has been told (at the next launch, or when it next becomes the computer in
+use). `pervio-push check --device <id>` answers for one phone.
+
+Two things the setting does not reach:
+
+- The Live Activity's end push (below) is sent under "No content" as before. It
+  never carried the task's words — its status is `Done` or `Ended`. Under "Only when
+  opened" the app starts no Live Activity, because nothing could end one after iOS
+  suspends the app.
+- On a computer that two phones use, where the *other* phone runs an older app and
+  connected last: the older script reports the computer as ready (it sees the other
+  phone's token) while sending this phone nothing, so this phone's app waits for a
+  push that does not come. It ends when the other phone updates, or when this phone
+  connects again and paves the current scripts.
+
 ### The Dynamic Island's own token
 
 A Live Activity is addressed by its **own** token, not the device's, so a second

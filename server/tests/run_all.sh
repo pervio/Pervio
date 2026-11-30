@@ -79,6 +79,7 @@ SUITES=(
   "test_provider.py"           # pervio-provider: vendor keys, Cursor key / file-store login, menu cut
   "test_dispatch.py"
   "test_fanout.py"
+  "test_worktrees.py"         # git worktrees: one of ours at a time per repository, and a retry that can succeed
   "test_structured.py"
   "test_resume.py"
   "test_teststep.py"
@@ -86,6 +87,7 @@ SUITES=(
   "test_arxiv_shard.py"
   "test_digest_assemble.py"
   "test_push.py"
+  "test_fcm.py"               # Android notifications: what the computer files and sends, what the relay accepts
   "test_feedback.py"
   "test_view.py"
   "test_mcp.py"

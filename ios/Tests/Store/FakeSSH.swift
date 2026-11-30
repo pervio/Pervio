@@ -38,6 +38,8 @@ final class FakeSSH: SSHServiceProtocol, MarketSSHProtocol, WorkflowListSSHProto
     /// Prompts handed to `chatStream`, in order (the WIRE text, not the display).
     private(set) var chatPrompts: [String] = []
 
+    /// Forget what was recorded so far (a test's setup phase), keeping the scripts.
+    func resetCalls() { calls = [] }
     func commandCalls(containing needle: String) -> [String] {
         calls.filter { $0.hasPrefix("run: ") && $0.contains(needle) }
     }

@@ -287,6 +287,32 @@ final class PublicationVisibilityTests: XCTestCase {
 
     /// Two different names never share a template file; the same name always
     /// lands on the same file (2026-10-20).
+    /// A shell step carries nothing of an agent's (2026-11-27): a step once set
+    /// to reach the internet and then made a shell line was still described by
+    /// the market as reaching the internet. The Android editor writes the same.
+    func testAShellStepIsWrittenWithNothingOfAnAgents() {
+        var s = DraftStep(stepId: "x")
+        s.perm = "bypassPermissions"; s.claudeModel = "claude-fable-5-2"; s.claudeEffort = "high"
+        s.allowNetwork = true; s.allowDispatch = true
+        s.isShell = true; s.command = "ls"
+        let step = s.toStep(validIds: ["x"])
+        XCTAssertEqual(step.command, "ls")
+        XCTAssertNil(step.perm); XCTAssertNil(step.model); XCTAssertNil(step.effort)
+        XCTAssertNil(step.allowNetwork); XCTAssertNil(step.allowDispatch); XCTAssertNil(step.sandbox)
+        let item = WorkflowMarketItem.wrapping(spec: WorkflowSpec(steps: [step]))
+        XCTAssertFalse(item.warnings.contains { $0.contains("internet") })
+        // Made an agent's step again, everything it was set to is written.
+        s.isShell = false
+        let back = s.toStep(validIds: ["x"])
+        XCTAssertEqual(back.perm, "bypassPermissions"); XCTAssertEqual(back.model, "claude-fable-5-2")
+        XCTAssertEqual(back.allowNetwork, true); XCTAssertEqual(back.allowDispatch, true); XCTAssertNil(back.command)
+        // A Codex step keeps its sandbox; made a shell line, it does not.
+        var c = DraftStep(stepId: "y"); c.backend = .codex; c.sandbox = "danger-full-access"
+        XCTAssertEqual(c.toStep(validIds: ["y"]).sandbox, "danger-full-access")
+        c.isShell = true; c.command = "make"
+        XCTAssertNil(c.toStep(validIds: ["y"]).sandbox)
+    }
+
     func testTemplateFilenamesDoNotCollideAcrossNamesAndStayStableForOne() {
         let a = SSHService.templateFilename(for: "GitHub 热点日报")
         let b = SSHService.templateFilename(for: "GitHub 周报")

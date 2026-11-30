@@ -54,6 +54,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# Loaded by filename as well as by the production entry point (the test suite
+# imports this script without adding its directory to sys.path).
+import importlib.util
+_fcm_spec = importlib.util.spec_from_file_location("pervio_fcm", os.path.join(os.path.dirname(__file__), "pervio_fcm.py"))
+fcm = importlib.util.module_from_spec(_fcm_spec)
+_fcm_spec.loader.exec_module(fcm)
+
 KEY_DIR = os.environ.get("PERVIO_GW_KEYDIR", "/etc/pervio-gateway")
 STATE_DIR = os.environ.get("PERVIO_GW_STATE", "/var/lib/pervio-gateway")
 BIND = ("127.0.0.1", int(os.environ.get("PERVIO_GW_PORT", "8787")))
@@ -386,11 +393,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.rstrip("/") == "/v1/health":
-            self._json(200, {"ok": True, "key": bool(find_key())})
+            self._json(200, {"ok": True, "key": bool(find_key()), "fcm": fcm.ready()})
         else:
             self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
+        if fcm.handle(self):
+            return
         if self.path.rstrip("/") != "/v1/push":
             self._json(404, {"ok": False, "error": "not found"})
             return

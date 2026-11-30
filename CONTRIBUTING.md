@@ -14,8 +14,9 @@ What tends to go well:
 
 Scope, so nobody wastes an evening: Pervio is the remote for the hours you are
 away from your computer — phone to your own machine over SSH, nothing installed
-beyond the scripts the app lays down, no account, no hosted service. Android, a
-web client, a desktop app and a cloud relay for conversations are out of scope.
+beyond the scripts the app lays down, no account, no hosted service. A web
+client, a desktop app and a cloud relay for conversations are out of scope. An
+Android app is being built; it is not in this repository yet.
 
 ## Before you push
 

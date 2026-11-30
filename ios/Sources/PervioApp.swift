@@ -49,23 +49,20 @@ struct PervioApp: App {
                     // is built before the store; a `.task` runs once the store and
                     // its persisted home profile are available.
                     appDelegate.onDeviceToken = { [weak store] token in
-                        guard let store, let profile = store.homeProfile else { return }
-                        let secret = store.secret(for: profile)
+                        guard let store, store.homeProfile != nil else { return }
+                        // Upload, then ask the computer whether it can push — and
+                        // bring any computer still on an earlier notification
+                        // setting to this one (NotificationSync).
                         Task {
-                            let push = PushTokenStore()
-                            // Upload first, THEN ask: `pervio-push check` only reports
-                            // READY once a token is on disk, so on a first-ever launch
-                            // the order is what makes the answer true.
-                            await push.uploadIfNeeded(deviceToken: token, profile: profile,
-                                                      secret: secret)
-                            // Decides whether this app posts its own "task finished"
-                            // banner or leaves that to the Mac's push. Only reached
-                            // when APNs handed us a token — a phone that never got one
-                            // can't be pushed to, and leaving the flag false is exactly
-                            // right there.
-                            await push.probePushReadiness(profile: profile, secret: secret)
+                            await NotificationSync.tokenArrived(
+                                token, home: store.homeProfile, profiles: store.profiles,
+                                secret: { store.secret(for: $0) })
                         }
                     }
+                    // "Only when opened" registers for nothing, so no token arrives
+                    // to do the above: a removal a computer still owes is tried here.
+                    await NotificationSync.launched(profiles: store.profiles,
+                                                    secret: { store.secret(for: $0) })
                 }
             }
         }
@@ -262,7 +259,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             // Remote registration must happen on the main thread; do it whether or
             // not the alert permission was granted (a token is still useful for
             // silent/thread bookkeeping, and the user may enable alerts later).
-            DispatchQueue.main.async { application.registerForRemoteNotifications() }
+            //
+            // Unless the person chose "only when opened" (NotificationMode.onOpen):
+            // then nothing is to arrive through Apple, and the app says so to iOS
+            // at every launch rather than trusting that it was said once. The
+            // permission asked for above is still wanted — the banner the app
+            // posts itself, when it is opened, is a local one.
+            DispatchQueue.main.async {
+                if NotificationMode.current.usesRemote { application.registerForRemoteNotifications() }
+                else { application.unregisterForRemoteNotifications() }
+            }
         }
         return true
     }
@@ -402,6 +408,12 @@ enum CompletionNotifier {
     enum ServerPushState { case unknown, ready, notReady }
     static var serverPush: ServerPushState = .unknown
 
+    /// The notification setting. Under `onOpen` no computer pushes to this
+    /// phone — the person asked for exactly that — so whatever the last probe
+    /// said, the banner posted here is the only notice there will be.
+    /// A seam, so a test need not write the real setting.
+    static var mode: () -> NotificationMode = { .current }
+
     /// "Is the app in front right now." A seam, because a unit test has no
     /// UIApplication worth asking and the answer decides whether a suppressed
     /// banner still leaves a haptic behind.
@@ -443,7 +455,7 @@ enum CompletionNotifier {
         // is the one that already arrived (this is the poll-after-wake case), so a
         // second banner here is the double. Only an outright "the Mac can't push"
         // brings the fallback back.
-        if serverPushes && serverPush != .notReady {
+        if serverPushes && serverPush != .notReady && mode().usesRemote {
             // Foreground, iOS hands the Mac's push to `willPresent` below, which
             // swallows it — so leave a light tap here rather than nothing at all.
             if appIsActive() { Haptics.tick() }

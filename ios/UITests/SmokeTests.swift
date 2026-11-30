@@ -449,6 +449,9 @@ final class SmokeTests: XCTestCase {
         // The page came through the tunnel: its body carries this sandbox's token.
         let body = app.webViews.staticTexts[token]
         XCTAssertTrue(body.waitForExistence(timeout: 45), "the page's token never showed — the tunnel did not carry the page. \(dump(app))")
+        // What the page's own script asks for afterwards comes through too: it carries the pipe's word, as
+        // everything the page asks for does (the gate lets through only the preview's own page).
+        XCTAssertTrue(app.webViews.staticTexts["PERVIO_WEB_FETCHED"].waitForExistence(timeout: 30), "what the page's script asked for never arrived. \(dump(app))")
         let status = app.staticTexts["web-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("Tunnel up"), "the status line should say the tunnel is up: '\(status.label)'")

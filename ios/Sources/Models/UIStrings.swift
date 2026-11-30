@@ -1640,6 +1640,55 @@ enum L {
     static func settingsPrivacyPolicy(_ lang: PromptLanguage = .current) -> String {
         t(lang, "隐私政策", "Privacy Policy")
     }
+    static func settingsLicenses(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "开源许可", "Open Source Licenses")
+    }
+    static func licensesNote(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "Pervio 用到了下面这些开源作品，各自按自己的许可发布。点一项看许可全文。",
+          "Pervio is built with the open source work below, each under its own license. Tap one to read it in full.")
+    }
+
+    // MARK: 通知(设置页,三选一 — NotificationMode)
+    // What each choice costs is said in the row itself, not behind a tap: the
+    // third one turns off things a person would otherwise go looking for.
+    static func settingsNotifySection(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "通知", "Notifications")
+    }
+    static func notifyFullTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "完整通知", "Full")
+    }
+    static func notifyFullWhat(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "任务结束或等你批准时马上通知，通知上有项目名和任务开头那句话。这些字会经过 Pervio 的推送中继和 Apple。",
+          "Notifies you the moment a task ends or waits for your approval, with the project's name and the task's opening words. That text passes through Pervio's push relay and Apple.")
+    }
+    static func notifyNoContentTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "不带内容", "No content")
+    }
+    static func notifyNoContentWhat(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "照样马上通知，但每条通知都只有一句「任务状态有更新」。项目名和任务内容不离开你的电脑。",
+          "Still notifies you right away, but every notification is the same one line: “A task has an update.” The project's name and the task stay on your computer.")
+    }
+    static func notifyOnOpenTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "打开时才提醒", "Only when opened")
+    }
+    static func notifyOnOpenWhat(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "电脑不再给这台手机发通知，打开 Pervio 时才看到结果。锁屏时任务跑完不会响，等批准也不提醒，锁屏上的实时进度会关掉。",
+          "Your computer stops sending this phone anything; you see results when you open Pervio. Nothing sounds when a task ends while the phone is locked, approvals don't reach you, and live progress on the Lock Screen is turned off.")
+    }
+    /// A computer that could not be reached still holds what the EARLIER
+    /// choice gave it. Said outright, by name: until it is told, the setting
+    /// above is not yet true of it.
+    static func settingsNotifyBehind(_ names: [String], _ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "「\(names.joined(separator: "」「"))」还没收到这项设置，下次连上时补上。在那之前它按原来的方式通知。",
+          "“\(names.joined(separator: "”, “"))” \(names.count == 1 ? "hasn't" : "haven't") received this setting yet and will the next time \(names.count == 1 ? "it connects" : "they connect"). Until then \(names.count == 1 ? "it notifies" : "they notify") the way \(names.count == 1 ? "it" : "they") did before.")
+    }
+    static func settingsNotifyTelling(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "正在告诉电脑…", "Telling your computers…")
+    }
 
     // MARK: 首连体检(roadmap 3.3)
     static func doctorTitle(_ lang: PromptLanguage = .current) -> String {
@@ -1692,16 +1741,46 @@ enum L {
     static func doctorClaudeTitle(_ lang: PromptLanguage = .current) -> String {
         t(lang, "Claude Code 安装", "Claude Code installed")
     }
+    /// Red only when no agent at all was found (Claude Code, Codex or Cursor):
+    /// this first row says any one will do, and how to install this one.
     static func doctorClaudeMissing(_ lang: PromptLanguage = .current) -> String {
         t(lang,
-          "这台电脑上没找到 claude 命令。到 Mac 终端装一下:npm install -g @anthropic-ai/claude-code(或见 claude.com/claude-code)。",
-          "No claude command found. Install on the Mac: npm install -g @anthropic-ai/claude-code (see claude.com/claude-code).")
+          "Claude Code、Codex、Cursor 一个都没找到，至少要装一个。装 Claude Code，到电脑的终端运行：\nnpm install -g @anthropic-ai/claude-code\n其他装法见 claude.com/claude-code。",
+          "None of Claude Code, Codex or Cursor was found — at least one is needed. To install Claude Code, run in the computer's terminal:\nnpm install -g @anthropic-ai/claude-code\nOther ways: claude.com/claude-code.")
+    }
+    static func doctorCodexTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "Codex 安装", "Codex installed")
+    }
+    static func doctorCodexMissing(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "装 Codex，到电脑的终端运行：\nnpm install -g @openai/codex\n用 Homebrew 的话：\nbrew install --cask codex",
+          "To install Codex, run in the computer's terminal:\nnpm install -g @openai/codex\nWith Homebrew:\nbrew install --cask codex")
+    }
+    static func doctorCursorTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "Cursor 安装", "Cursor installed")
+    }
+    /// Each install command on a line of its own with nothing after it: a
+    /// full stop, or a line break inside it, would be copied along with it.
+    static func doctorCursorMissing(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "装 Cursor，到电脑的终端运行：\ncurl https://cursor.com/install -fsS | bash",
+          "To install Cursor, run in the computer's terminal:\ncurl https://cursor.com/install -fsS | bash")
+    }
+    /// An agent not installed while another one is: nothing to fix.
+    static func doctorAgentAbsent(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "没装。只用别的 agent 的话不用管。", "Not installed — fine if you use another agent.")
     }
     static func doctorCredsTitle(_ lang: PromptLanguage = .current) -> String {
         t(lang, "Claude 登录", "Claude signed in")
     }
     static func doctorCredsPass(_ lang: PromptLanguage = .current) -> String {
         t(lang, "似乎已登录(找到了凭据文件)。", "Looks signed in (credentials found).")
+    }
+    /// Claude installed and not (seemingly) signed in, while another agent is there.
+    static func doctorCredsOptional(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "似乎还没登录。只用别的 agent 的话不用管；要用 Claude，到电脑的终端跑一次 claude，按提示完成登录。",
+          "Doesn't look signed in — fine if you use another agent. To use Claude, run claude once in the computer's terminal and finish sign-in.")
     }
     static func doctorCredsMissing(_ lang: PromptLanguage = .current) -> String {
         t(lang,

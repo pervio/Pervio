@@ -23,8 +23,23 @@ import UIKit
 /// costs nothing, and only an actual rotation opens a connection.
 ///
 /// BEST-EFFORT. A failed upload is swallowed (logged to the device log only): the
-/// phone still works, and the next launch retries. Nothing user-facing depends on
-/// this succeeding right now.
+/// phone still works, and the next launch retries.
+///
+/// HOW MUCH THE PHONE IS TOLD (`NotificationMode`) is said through WHERE the
+/// token is put, because the computer is where a notification's words exist:
+///   * `full`      — `~/.pervio/push/tokens/<device>`, as always;
+///   * `noContent` — `~/.pervio/push/tokens-nocontent/<device>` instead. The
+///                   computer's `pervio-push` sends a token it finds there one
+///                   fixed sentence in place of every title and body. A second
+///                   directory, not a flag: a computer whose scripts were paved
+///                   back to an older version by an older phone has never heard
+///                   of it and sends that token NOTHING, where a flag it could
+///                   not read would have been ignored and the words sent;
+///   * `onOpen`    — in neither. The computer cannot reach this phone at all.
+/// Each write ends by reading the state back (`syncedMarker`), and only a
+/// write the computer confirmed is remembered — so "this computer has been
+/// told" (`told`, which Settings shows) is something the computer said, not
+/// something the phone assumed.
 @MainActor
 final class PushTokenStore {
     /// The SSH seam — the real socket in the app, a `FakeSSH` in tests.
@@ -85,8 +100,58 @@ final class PushTokenStore {
     /// "already uploaded", and the Mac kept pushing in the old language forever.
     /// (An old install's pure-hex memo never equals a combined one, so the first
     /// launch after this change re-syncs once and provisions the lang file.)
-    private func memo(_ hexToken: String, _ lang: String) -> String {
-        hexToken + "|" + lang
+    ///
+    /// And the notification mode: `full` keeps the form it had before the
+    /// setting existed (so an update re-syncs nothing), `noContent` adds a
+    /// field, and `onOpen` — nothing of this phone's on that computer — is the
+    /// one word "off".
+    private func memo(_ hexToken: String, _ lang: String,
+                      _ mode: NotificationMode = .full) -> String {
+        switch mode {
+        case .full: return hexToken + "|" + lang
+        case .noContent: return hexToken + "|" + lang + "|" + Self.noContentTag
+        case .onOpen: return Self.offMemo
+        }
+    }
+    private nonisolated static let noContentTag = "nocontent"
+    private nonisolated static let offMemo = "off"
+
+    /// The mode a memo records.
+    nonisolated static func mode(ofMemo memo: String) -> NotificationMode {
+        if memo == offMemo { return .onOpen }
+        return memo.hasSuffix("|" + noContentTag) ? .noContent : .full
+    }
+
+    /// What `profile` was last CONFIRMED to hold for this phone — nil when this
+    /// install never put anything there (nothing to take back, nothing to move).
+    func told(_ profile: ServerProfile) -> NotificationMode? {
+        defaults.string(forKey: lastUploadedKey(profile)).map(Self.mode(ofMemo:))
+    }
+
+    /// True when `profile` still holds what an EARLIER setting gave it: its
+    /// notices would go out the old way until it is told. A computer that holds
+    /// nothing from this phone is not behind anything.
+    func isBehind(_ profile: ServerProfile, mode: NotificationMode) -> Bool {
+        told(profile).map { $0 != mode } ?? false
+    }
+
+    /// The last token iOS handed this install, whichever computer it went to —
+    /// what a change of mode re-files without waiting for iOS to hand it over
+    /// again. (Before this key existed the token was only inside each
+    /// computer's memo; `rememberedHex(for:)` falls back to that.)
+    private var hexKey: String { "pervio.push.hex.\(deviceId)" }
+
+    func remember(deviceToken token: Data) {
+        let hex = PushTokenStore.hex(token)
+        if !hex.isEmpty { defaults.set(hex, forKey: hexKey) }
+    }
+
+    func rememberedHex(for profile: ServerProfile) -> String? {
+        if let hex = defaults.string(forKey: hexKey), !hex.isEmpty { return hex }
+        guard let memo = defaults.string(forKey: lastUploadedKey(profile)), memo != Self.offMemo,
+              let hex = memo.split(separator: "|").first.map(String.init), !hex.isEmpty
+        else { return nil }
+        return hex
     }
 
     /// Upload `token` (and the phone's language) to `profile` if either differs
@@ -97,10 +162,12 @@ final class PushTokenStore {
     func uploadIfNeeded(deviceToken token: Data,
                         profile: ServerProfile,
                         secret: String?,
-                        lang: String = PromptLanguage.current.rawValue) async -> Bool {
+                        lang: String = PromptLanguage.current.rawValue,
+                        mode: NotificationMode = .current) async -> Bool {
         let hexToken = PushTokenStore.hex(token)
         guard !hexToken.isEmpty else { return false }
-        return await sync(hexToken: hexToken, profile: profile, secret: secret, lang: lang)
+        remember(deviceToken: token)
+        return await sync(hexToken: hexToken, profile: profile, secret: secret, lang: lang, mode: mode)
     }
 
     /// The Settings language toggle flipped with no APNs callback in sight, so
@@ -110,26 +177,55 @@ final class PushTokenStore {
     /// language hasn't actually changed.
     @discardableResult
     func resyncLanguageIfNeeded(profile: ServerProfile, secret: String?,
-                                lang: String = PromptLanguage.current.rawValue) async -> Bool {
-        guard let remembered = defaults.string(forKey: lastUploadedKey(profile)),
-              let hexToken = remembered.split(separator: "|").first.map(String.init),
-              !hexToken.isEmpty else { return false }
-        return await sync(hexToken: hexToken, profile: profile, secret: secret, lang: lang)
+                                lang: String = PromptLanguage.current.rawValue,
+                                mode: NotificationMode = .current) async -> Bool {
+        // `onOpen`: the computer sends this phone nothing, in any language.
+        guard mode.usesRemote, told(profile) != nil,
+              let hexToken = rememberedHex(for: profile) else { return false }
+        return await sync(hexToken: hexToken, profile: profile, secret: secret, lang: lang, mode: mode)
+    }
+
+    /// Bring a computer that is BEHIND (`isBehind`) to the mode chosen now:
+    /// move its token to the other directory, or take it away. Returns true
+    /// when the computer confirmed it; false when it was not behind, could not
+    /// be reached, or did not confirm — it stays behind and is tried again.
+    @discardableResult
+    func catchUp(profile: ServerProfile, secret: String?,
+                 lang: String = PromptLanguage.current.rawValue,
+                 mode: NotificationMode = .current) async -> Bool {
+        guard isBehind(profile, mode: mode) else { return false }
+        if mode.usesRemote {
+            guard let hexToken = rememberedHex(for: profile) else { return false }
+            return await sync(hexToken: hexToken, profile: profile, secret: secret, lang: lang, mode: mode)
+        }
+        return await sync(hexToken: "", profile: profile, secret: secret, lang: lang, mode: mode)
     }
 
     private func sync(hexToken: String, profile: ServerProfile,
-                      secret: String?, lang: String) async -> Bool {
+                      secret: String?, lang: String,
+                      mode: NotificationMode = .full) async -> Bool {
+        let wanted = memo(hexToken, lang, mode)
         // Unchanged since last success → skip the round trip entirely.
-        if defaults.string(forKey: lastUploadedKey(profile)) == memo(hexToken, lang) { return false }
+        if defaults.string(forKey: lastUploadedKey(profile)) == wanted { return false }
+        // Nothing of this phone's was ever put there → nothing to take away.
+        if !mode.usesRemote && told(profile) == nil { return false }
         guard let secret, !secret.isEmpty else { return false }
 
+        let command = mode.usesRemote
+            ? Self.uploadCommand(hexToken: hexToken, deviceId: deviceId, lang: lang, mode: mode)
+            : Self.removeCommand(deviceId: deviceId)
         do {
             try await ssh.connect(profile: profile, secret: secret)
-            _ = try await ssh.runCommand(Self.uploadCommand(hexToken: hexToken,
-                                                            deviceId: deviceId,
-                                                            lang: lang))
-            defaults.set(memo(hexToken, lang), forKey: lastUploadedKey(profile))
+            let out = try await ssh.runCommand(command)
             await ssh.disconnect()
+            // Remembered only once the computer has read its own state back and
+            // said it is what was asked for. A write that went nowhere (a full
+            // disk, a directory that is not ours to write) must stay "behind".
+            guard out.contains(Self.syncedMarker) else {
+                NSLog("[Pervio] push-token sync was not confirmed by the computer — will retry")
+                return false
+            }
+            defaults.set(wanted, forKey: lastUploadedKey(profile))
             return true
         } catch {
             NSLog("[Pervio] push-token upload failed — will retry next launch: %@",
@@ -168,7 +264,8 @@ final class PushTokenStore {
         var state: CompletionNotifier.ServerPushState = .unknown
         do {
             try await ssh.connect(profile: profile, secret: secret)
-            let out = try await ssh.runCommand(Self.readinessCommand(profile: profile))
+            let out = try await ssh.runCommand(Self.readinessCommand(profile: profile,
+                                                                     deviceId: deviceId))
             if out.contains("PERVIO-PUSH-READY") { state = .ready }
             else if out.contains("PERVIO-PUSH-OFF") { state = .notReady }
             // Neither marker (garbled output / a launcher that isn't ours) → keep
@@ -188,8 +285,12 @@ final class PushTokenStore {
     /// One word back, whatever happens: the markers are printed only on a clean
     /// `check` (READY) or a clean non-zero exit (OFF). `2>/dev/null` keeps the
     /// human-readable status report out of it.
-    nonisolated static func readinessCommand(profile: ServerProfile) -> String {
-        "\(profile.pushLauncher) check >/dev/null 2>&1 "
+    ///
+    /// `--device` asks about THIS phone: a computer another phone also uses is
+    /// ready for the one whose token it holds, which need not be ours. (An older
+    /// `pervio-push` ignores the flag and answers for any phone, as before.)
+    nonisolated static func readinessCommand(profile: ServerProfile, deviceId: String) -> String {
+        "\(profile.pushLauncher) check --device \(shq(deviceId)) >/dev/null 2>&1 "
             + "&& echo PERVIO-PUSH-READY || echo PERVIO-PUSH-OFF"
     }
 
@@ -200,14 +301,41 @@ final class PushTokenStore {
     /// together or not at all. All interpolations are shell-quoted; `~` is left
     /// UNQUOTED so the login shell expands it to the server's home (same rule the
     /// upload/launcher paths use elsewhere).
+    ///
+    /// The token goes in ONE of two directories, by mode, and its file in the
+    /// other is removed FIRST: moving to `noContent` must never leave a moment
+    /// (or, if the write then fails, a lasting state) in which the computer
+    /// still sends the words. The last line reads the result back.
     nonisolated static func uploadCommand(hexToken: String, deviceId: String,
-                                          lang: String) -> String {
-        let dir = "~/.pervio/push/tokens"
+                                          lang: String,
+                                          mode: NotificationMode = .full) -> String {
+        let dir = mode == .noContent ? bareDir : fullDir
+        let other = mode == .noContent ? fullDir : bareDir
         let file = "\(dir)/\(shq(deviceId))"
-        return "mkdir -p \(dir) && chmod 700 ~/.pervio/push ~/.pervio/push/tokens 2>/dev/null; "
+        let otherFile = "\(other)/\(shq(deviceId))"
+        return "rm -f \(otherFile); "
+             + "mkdir -p \(dir) && chmod 700 ~/.pervio/push \(dir) 2>/dev/null; "
              + "printf '%s' \(shq(hexToken)) > \(file); "
-             + "printf '%s' \(shq(lang)) > ~/.pervio/push/lang"
+             + "printf '%s' \(shq(lang)) > ~/.pervio/push/lang; "
+             + "[ -s \(file) ] && [ ! -e \(otherFile) ] "
+             + "&& echo \(syncedMarker) || echo \(unsyncedMarker)"
     }
+
+    /// `onOpen`: take this phone's token away from both directories, and say
+    /// whether it is gone.
+    nonisolated static func removeCommand(deviceId: String) -> String {
+        let full = "\(fullDir)/\(shq(deviceId))"
+        let bare = "\(bareDir)/\(shq(deviceId))"
+        return "rm -f \(full) \(bare); "
+             + "[ ! -e \(full) ] && [ ! -e \(bare) ] "
+             + "&& echo \(syncedMarker) || echo \(unsyncedMarker)"
+    }
+
+    nonisolated static let fullDir = "~/.pervio/push/tokens"
+    /// Read by `pervio-push` as BARE_TOKENS_DIR — the two names are one contract.
+    nonisolated static let bareDir = "~/.pervio/push/tokens-nocontent"
+    nonisolated static let syncedMarker = "PERVIO-PUSH-SYNCED"
+    nonisolated static let unsyncedMarker = "PERVIO-PUSH-UNSYNCED"
 
     /// Single-quote for the remote shell, escaping embedded quotes — the exact
     /// idiom SSHService uses so tokens/ids can never break out of the command.

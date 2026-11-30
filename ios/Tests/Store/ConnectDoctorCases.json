@@ -1,0 +1,319 @@
+{
+ "about": "The connection check-up's verdicts, one case per kind of computer: the probe's answer, and the rows that must come of it in order (id, verdict). Written by hand, not by a server command (so it lives here and not in Fixtures/, which holds only generated output). Read by ios/Tests/Store/ConnectDoctorTests.swift and by the Android app's tests, so the two apps cannot judge a computer differently. pass = green, fail = red, note = grey: missing and not a problem.",
+ "cases": [
+  {
+   "name": "all three, Claude signed in",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "pass"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "pass"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Codex only: the computer that read red although every conversation on it worked",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Codex only, with Claude's files left behind: no login row for a Claude that is not there",
+   "probe": "CLAUDE=\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Cursor only",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "pass"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Claude only, signed in",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "pass"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Claude only, not signed in: nothing else can hold a conversation",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "fail"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Claude not signed in, Codex there",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Claude not signed in, Cursor there",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "note"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "pass"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "no agent at all",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "fail"
+    ],
+    [
+     "codex",
+     "fail"
+    ],
+    [
+     "cursor",
+     "fail"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "no agent, no python, scripts not laid down",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=\nSCRIPTS=no\n",
+   "expect": [
+    [
+     "claude",
+     "fail"
+    ],
+    [
+     "codex",
+     "fail"
+    ],
+    [
+     "cursor",
+     "fail"
+    ],
+    [
+     "python",
+     "fail"
+    ],
+    [
+     "scripts",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Codex only, no python",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "fail"
+    ]
+   ]
+  },
+  {
+   "name": "Codex only, scripts not laid down",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=no\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
+    ],
+    [
+     "scripts",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "not an answer: must never read as a healthy machine",
+   "probe": "segfault nonsense",
+   "expect": [
+    [
+     "claude",
+     "fail"
+    ],
+    [
+     "codex",
+     "fail"
+    ],
+    [
+     "cursor",
+     "fail"
+    ],
+    [
+     "python",
+     "fail"
+    ]
+   ]
+  }
+ ]
+}

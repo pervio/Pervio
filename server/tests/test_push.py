@@ -79,6 +79,8 @@ def load_module(home):
     mod.HOME = home
     mod.APNS_DIR = os.path.join(home, ".pervio", "apns")
     mod.TOKENS_DIR = os.path.join(home, ".pervio", "push", "tokens")
+    mod.BARE_TOKENS_DIR = os.path.join(home, ".pervio", "push", "tokens-nocontent")
+    mod.LANG_FILE = os.path.join(home, ".pervio", "push", "lang")
     mod.JWT_CACHE = os.path.join(mod.APNS_DIR, ".jwt_cache.json")
     return mod
 
@@ -863,6 +865,167 @@ try:
           p.returncode == 0 and calls and calls[0]["argv"][-1].startswith("https://api.push.apple.com/3/device/")
           and any(a.lower().startswith("authorization: bearer") for a in calls[0]["argv"])
           and not any(c["argv"][-1].startswith("https://relay.test") for c in calls), (p.returncode, [c["argv"][-1] for c in calls]))
+finally:
+    shutil.rmtree(home, ignore_errors=True)
+
+# ===========================================================================
+print("\n=== G. A phone set to \"no content\" is told THAT, never WHAT ===")
+# ===========================================================================
+# WHY THIS EXISTS. Every title and body is written on this computer and leaves
+# it in the clear: through the relay, then through Apple. A phone's owner can
+# ask for notifications that carry none of it. The phone then files its token
+# in ~/.pervio/push/tokens-nocontent/<device> instead of tokens/<device>, and
+# `send` — the one place every sender's words pass through — swaps the words
+# for one fixed sentence. These look at the bytes that would leave: nothing
+# passed as --title or --body may be in them, by either road (the relay, or
+# straight to Apple with a local key).
+
+SECRET_TITLE = "acme-merger · 任务完成"
+SECRET_BODY = "draft the layoff memo for Q3"
+BARE_ZH = "任务状态有更新，打开 Pervio 查看。"
+BARE_EN = "A task has an update. Open Pervio to see its status."
+
+
+def leaves_nothing(blob):
+    """True when none of the caller's words are anywhere in what was sent."""
+    return not any(w in blob for w in ("acme", "merger", "任务完成", "layoff", "memo", "Q3"))
+
+
+home = fresh_home()
+try:
+    full_dir = os.path.join(home, ".pervio", "push", "tokens")
+    bare_dir = os.path.join(home, ".pervio", "push", "tokens-nocontent")
+    os.makedirs(full_dir, mode=0o700)
+    os.makedirs(bare_dir, mode=0o700)
+    FULL_TOK, BARE_TOK = "1f" * 32, "2b" * 32
+    with open(os.path.join(full_dir, "PHONE-FULL"), "w") as f:
+        f.write(FULL_TOK)
+    with open(os.path.join(bare_dir, "PHONE-BARE"), "w") as f:
+        f.write(BARE_TOK)
+    shim = os.path.join(home, "shim-curl"); os.makedirs(shim)
+    curl_log = os.path.join(home, "curl.log")
+    with open(os.path.join(shim, "curl"), "w") as f:
+        f.write("#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                "argv = sys.argv[1:]\n"
+                "body = sys.stdin.read() if '@-' in argv else ''\n"
+                "with open(os.environ['CURL_LOG'], 'a') as fh: fh.write(json.dumps({'argv': argv, 'stdin': body}) + '\\n')\n"
+                "url = argv[-1]\n"
+                "if url.endswith('/v1/health'):\n"
+                "    sys.stdout.write('{\"ok\":true,\"key\":true}')\n"
+                "else:\n"
+                "    sys.stdout.write(os.environ.get('PUSH_RESP', '{\"ok\":true,\"apns\":200}') + '\\n' + os.environ.get('PUSH_CODE', '200'))\n")
+    os.chmod(os.path.join(shim, "curl"), 0o755)
+    env = {"PATH": shim + ":" + os.environ.get("PATH", ""), "CURL_LOG": curl_log,
+           "PERVIO_PUSH_GATEWAY": "https://relay.test"}
+
+    def sent_now():
+        try:
+            with open(curl_log) as fh:
+                rows = [json.loads(l) for l in fh if l.strip()]
+        except OSError:
+            rows = []
+        open(curl_log, "w").close()
+        return rows
+
+    def relay_bodies(rows):
+        return {json.loads(r["stdin"])["token"]: json.loads(r["stdin"])
+                for r in rows if r["argv"][-1] == "https://relay.test/v1/push"}
+
+    # (G1) Through the relay, addressed to the phone that asked for no content.
+    p = run_push(home, "send", "--title", SECRET_TITLE, "--body", SECRET_BODY,
+                 "--thread", "pervio-run-0123456789ab", "--device", "PHONE-BARE", extra_env=env)
+    rows = sent_now()
+    got = relay_bodies(rows)
+    blob = json.dumps(rows, ensure_ascii=False)
+    check("G1 a no-content phone is still told at once (one alert, to its token, exit 0)",
+          p.returncode == 0 and list(got) == [BARE_TOK] and got[BARE_TOK].get("kind") == "alert",
+          (p.returncode, p.stderr[-200:], list(got)))
+    check("G2 none of the caller's title or body leaves the computer — not in the request, not in curl's argv",
+          bool(rows) and leaves_nothing(blob), blob[:300])
+    aps = got.get(BARE_TOK, {}).get("payload", {}).get("aps", {})
+    check("G3 what it gets is the fixed sentence alone: no title, that body, the sound",
+          aps.get("alert") == {"body": BARE_ZH} and aps.get("sound") == "default", aps)
+    check("G4 the thread stays (a random id, and what a tap opens the conversation by)",
+          aps.get("thread-id") == "pervio-run-0123456789ab"
+          and got.get(BARE_TOK, {}).get("collapse") == "pervio-run-0123456789ab", got.get(BARE_TOK))
+
+    # (G5) The sentence follows the phone's language, by the same file and rule
+    # as every other server-written notice.
+    with open(os.path.join(home, ".pervio", "push", "lang"), "w") as f:
+        f.write("en")
+    run_push(home, "send", "--title", SECRET_TITLE, "--body", SECRET_BODY, "--device", "PHONE-BARE", extra_env=env)
+    got = relay_bodies(sent_now())
+    check("G5 an English phone gets the English sentence",
+          got.get(BARE_TOK, {}).get("payload", {}).get("aps", {}).get("alert") == {"body": BARE_EN}, got)
+    os.remove(os.path.join(home, ".pervio", "push", "lang"))
+
+    # (G6) No --device: each phone on file gets what IT asked for.
+    run_push(home, "send", "--title", SECRET_TITLE, "--body", SECRET_BODY, extra_env=env)
+    got = relay_bodies(sent_now())
+    check("G6 with two phones on file, the full one gets the words and the other the sentence",
+          set(got) == {FULL_TOK, BARE_TOK}
+          and got[FULL_TOK]["payload"]["aps"]["alert"] == {"title": SECRET_TITLE, "body": SECRET_BODY}
+          and got[BARE_TOK]["payload"]["aps"]["alert"] == {"body": BARE_ZH}, got)
+
+    # (G7) A token filed in BOTH places (a phone that changed its mind while the
+    # old file was not yet removed): the answer that says less wins, sent once.
+    with open(os.path.join(full_dir, "PHONE-BARE"), "w") as f:
+        f.write(BARE_TOK)
+    run_push(home, "send", "--title", SECRET_TITLE, "--body", SECRET_BODY, "--device", "PHONE-BARE", extra_env=env)
+    rows = sent_now()
+    got = relay_bodies(rows)
+    check("G7 a token in both directories is sent ONCE, without content",
+          len(rows) == 1 and got.get(BARE_TOK, {}).get("payload", {}).get("aps", {}).get("alert") == {"body": BARE_ZH}
+          and leaves_nothing(json.dumps(rows, ensure_ascii=False)), rows)
+    os.remove(os.path.join(full_dir, "PHONE-BARE"))
+
+    # (G8) dry-run shows what would really be sent to that phone.
+    p = run_push(home, "dry-run", "--title", SECRET_TITLE, "--body", SECRET_BODY, "--device", "PHONE-BARE", extra_env=env)
+    check("G8 a dry-run for a no-content phone prints the fixed sentence, not the words",
+          p.returncode == 0 and leaves_nothing(p.stdout) and payload_of(p.stdout).get("aps", {}).get("alert") == {"body": BARE_ZH},
+          p.stdout[-300:])
+
+    # (G9) check: the phone counts as reachable, and one phone can be asked about.
+    p = run_push(home, "check", extra_env=env)
+    check("G9 check counts both phones and says one is sent no content",
+          p.returncode == 0 and "2 device(s), 1 sent no content" in p.stdout, p.stdout)
+    p = run_push(home, "check", "--device", "PHONE-BARE", extra_env=env)
+    check("G10 check --device answers READY for a no-content phone", p.returncode == 0 and "READY" in p.stdout, p.stdout)
+    p = run_push(home, "check", "--device", "PHONE-GONE", extra_env=env)
+    check("G11 check --device answers NOT READY for a phone with no token, though others have one",
+          p.returncode == 1 and "NONE for device PHONE-GONE" in p.stdout, p.stdout)
+
+    # (G12) Apple says the phone un-registered (the relay passes its 410 on):
+    # the token is forgotten wherever it is filed.
+    p = run_push(home, "send", "--title", "T", "--body", "B", "--device", "PHONE-BARE",
+                 extra_env=dict(env, PUSH_RESP='{"ok":false,"apns":410,"reason":"Unregistered"}', PUSH_CODE="502"))
+    sent_now()
+    check("G12 an un-registered no-content token is pruned from its own directory",
+          not os.path.exists(os.path.join(bare_dir, "PHONE-BARE")) and os.path.exists(os.path.join(full_dir, "PHONE-FULL")),
+          (os.listdir(bare_dir), p.stderr[-200:]))
+    with open(os.path.join(bare_dir, "PHONE-BARE"), "w") as f:
+        f.write(BARE_TOK)
+
+    # (G13) With a local key the push goes straight to Apple — the same rule.
+    make_test_key(os.path.join(home, ".pervio", "apns"))
+    run_push(home, "send", "--title", SECRET_TITLE, "--body", SECRET_BODY,
+             "--thread", "pervio-wf-abcdef012345", "--device", "PHONE-BARE", extra_env=env)
+    rows = sent_now()
+    direct = [r for r in rows if r["argv"][-1] == "https://api.push.apple.com/3/device/" + BARE_TOK]
+    body = json.loads(direct[0]["argv"][direct[0]["argv"].index("-d") + 1]) if direct else {}
+    check("G13 straight to Apple with a local key: the fixed sentence, and none of the words in argv",
+          len(direct) == 1 and body.get("aps", {}).get("alert") == {"body": BARE_ZH}
+          and leaves_nothing(json.dumps([r["argv"] for r in rows], ensure_ascii=False)), rows)
+
+    # (G14) An older pervio-push — one that reads tokens/ alone — finds nothing
+    # for this phone and sends nothing: the reason the token has its own
+    # directory. Stood in for by pointing the script at a home where only the
+    # no-content directory exists and asking the old question (tokens/ only).
+    mod = load_module(home)
+    check("G14 the no-content token is NOT in the directory an older script reads",
+          mod._tokens_in(mod.TOKENS_DIR, "PHONE-BARE") == set()
+          and mod._tokens_in(mod.BARE_TOKENS_DIR, "PHONE-BARE") == {BARE_TOK}, None)
 finally:
     shutil.rmtree(home, ignore_errors=True)
 

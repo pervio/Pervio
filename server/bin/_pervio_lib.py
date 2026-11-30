@@ -3,12 +3,14 @@ gated by depth/concurrency/budget) and pervio-orchestrate fan-out (orchestrator-
 initiated, ungated; the caller caps N). Import-safe: no argv/env reads at import,
 NO sys.exit (so it's safe to call from inside a ThreadPool worker — a sys.exit
 there would raise SystemExit and crash the collect loop)."""
+import fcntl
 import json
 import os
 import re
 import shutil
 import signal
 import subprocess
+import time
 
 BANNED = {"bypassPermissions", "danger-full-access"}      # never granted to a child
 DEFAULT_TOOLS = "Bash,Read,Write,Edit,MultiEdit,Glob,Grep"   # excludes Task/CronCreate
@@ -543,6 +545,134 @@ def git(cwd, *args):
         return 127, "", str(e)
 
 
+# ---- worktrees: one of ours at a time per repository -------------------------
+#
+# git does not make "add a worktree" one step. It makes the branch, then the new
+# worktree's directory under .git/worktrees, then the files in it one by one —
+# and every git command that lists a repository's worktrees dies if it meets one
+# of those files while it is still empty. `git worktree add` lists them itself,
+# after it has made its branch:
+#
+#     fatal: failed to read .git/worktrees/wt1/commondir: Undefined error: 0
+#
+# It dies the same way when a `worktree remove` takes a directory away under it
+# ("could not create directory of '.git/worktrees/wt'"). Measured 2026-11-30:
+# three runs of test_fanout.py in sixteen had a child lose its worktree like
+# this, and git alone does it too (three in ten thousand adds, five threads
+# adding and removing). The "prune and try once more" that followed never helped: the try
+# that died had left its branch, and asking for that branch with -b again is
+# refused ("a branch named '…' already exists") — which was just as true of the
+# registration a crash leaves behind, the case that retry was written for. The
+# child was reported `start_failed` and the others carried on.
+#
+# So two things. Our own adds, removes and prunes on one repository take turns
+# (WorktreeTurn), and a try that follows a failed one takes the branch it left
+# (worktree_add).
+
+WT_TURN_WAIT = 30.0           # seconds to wait for the turn before going ahead without it
+WT_RETRY_PAUSES = (0.1, 0.4)  # before the second try, and before the third
+
+
+class WorktreeTurn(object):
+    """The turn to change a repository's worktrees: one thread of one of our
+    processes holds it at a time.
+
+    A flock on a file in the repository's own git directory, like the landing
+    lock in pervio-orchestrate: it follows the repository, binds every process
+    whatever its HOME (two workflows at once, the pervio-dispatch calls an agent
+    makes side by side), costs the working tree nothing, and the kernel lets it
+    go if the holder dies. Every `with` opens the file anew, so two threads of
+    one process exclude each other as two processes do. It is NOT re-entrant:
+    never take it while holding it.
+
+    `git worktree add` also checks the files out, which takes seconds on a large
+    repository — so nobody waits for the turn longer than `wait`. After that, or
+    when the file cannot be opened or locked at all (a read-only git directory,
+    a filesystem without flock — that is not "someone else has it", and is not
+    waited for), the work goes ahead as it always did (`held` stays False) and
+    worktree_add's retries are what is left between it and a lost race.
+
+    `run_git(cwd, *args) -> (rc, stdout, stderr)` is the caller's own git."""
+
+    def __init__(self, run_git, top, wait=None):
+        self.run_git, self.top = run_git, top
+        self.wait = WT_TURN_WAIT if wait is None else wait
+        self.f, self.held = None, False
+
+    def __enter__(self):
+        rc, common, _ = self.run_git(self.top, "rev-parse", "--git-common-dir")
+        if rc != 0 or not common:
+            return self
+        if not os.path.isabs(common):
+            common = os.path.join(self.top, common)
+        try:
+            self.f = open(os.path.join(common, "pervio-worktrees"), "a")
+        except OSError:
+            return self
+        deadline = time.time() + self.wait
+        while True:
+            try:
+                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.held = True
+                return self
+            except BlockingIOError:           # someone else has it
+                if time.time() >= deadline:
+                    return self
+                time.sleep(0.02)
+            except OSError:                   # no lock to be had here at all
+                return self
+
+    def __exit__(self, *exc):
+        if self.f is not None:
+            if self.held:
+                try:
+                    fcntl.flock(self.f, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            self.f.close()
+        return False
+
+
+def _branch_is_at(run_git, top, branch, start):
+    """True when `branch` exists and points at the very commit `start` names."""
+    rc1, have, _ = run_git(top, "rev-parse", "--verify", "-q", "refs/heads/%s^{commit}" % branch)
+    rc2, want, _ = run_git(top, "rev-parse", "--verify", "-q", "%s^{commit}" % start)
+    return rc1 == 0 and rc2 == 0 and bool(have) and have == want
+
+
+def worktree_add(run_git, top, wt, start, branch=None):
+    """Add a worktree at `wt` on a new `branch` off `start` — with no branch,
+    detached at `start` — in the repository's turn. Returns (rc, error): 0 and
+    "" when the worktree is there, otherwise git's own words (and the first
+    try's last line as well, when a later try said something else).
+
+    The first try is the command it always was. A try after a failed one clears
+    what a crash may have left registered for this path (prune), and when the
+    branch is already there AND at `start`, takes it as it is: that is the
+    branch the failed try made, or one no different from it. A branch of that
+    name anywhere else is someone's work, and stays a failure."""
+    add = (["worktree", "add", wt, "-b", branch, start] if branch
+           else ["worktree", "add", "--detach", wt, start])
+    with WorktreeTurn(run_git, top):
+        rc, _, e = run_git(top, *add)
+        first = e
+        for pause in WT_RETRY_PAUSES:
+            if rc == 0:
+                break
+            run_git(top, "worktree", "prune")
+            time.sleep(pause)
+            again = add
+            if branch and _branch_is_at(run_git, top, branch, start):
+                again = ["worktree", "add", wt, branch]
+            rc, _, e = run_git(top, *again)
+    if rc == 0:
+        return 0, ""
+    e = e or "git error"
+    if first and first != e:
+        e = "%s (first try: %s)" % (e, first.splitlines()[-1])
+    return rc, e
+
+
 def child_result(path, backend):
     """Text + USD cost from a child's stream-json. Claude carries total_cost_usd on
     the result event; codex carries none."""
@@ -596,13 +726,9 @@ def run_child(prompt_b64, backend, tier, repo_top, child_dir, branch, depth,
         rc, head, _ = git(repo_top, "rev-parse", "HEAD")
         if rc != 0 or not head:
             raise DispatchError("not_a_repo", "repo has no HEAD")
-        add = ["worktree", "add", wt, "-b", branch, head]
-        rc, _, e = git(repo_top, *add)
-        if rc != 0:                   # stale registration from a crash: prune + retry once
-            git(repo_top, "worktree", "prune")
-            rc, _, e = git(repo_top, *add)
+        rc, e = worktree_add(git, repo_top, wt, head, branch)
         if rc != 0:
-            raise DispatchError("start_failed", "worktree: %s" % (e or "git error"))
+            raise DispatchError("start_failed", "worktree: %s" % e)
     try:
         cmd = [chat_bin, "--text", "--backend", backend, "--dir", wt, "--prompt-b64", prompt_b64]
         if backend == "codex":
@@ -683,4 +809,5 @@ def run_child(prompt_b64, backend, tier, repo_top, child_dir, branch, depth,
         if repo_top is None:
             shutil.rmtree(wt, ignore_errors=True)
         else:
-            git(repo_top, "worktree", "remove", "--force", wt)
+            with WorktreeTurn(git, repo_top):
+                git(repo_top, "worktree", "remove", "--force", wt)

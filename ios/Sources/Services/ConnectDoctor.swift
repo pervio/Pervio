@@ -2,7 +2,9 @@ import Foundation
 import SwiftUI
 
 /// 首连体检(roadmap 3.3)。一个陌生人第一次连自己的 Mac,十有八九卡在四件事
-/// 之一:SSH 没通、Claude 没装、Claude 没登录、python3 缺席。今天的报错只有一句
+/// 之一:SSH 没通、一个 agent 都没装(Claude Code / Codex / Cursor 有一个就够,
+/// 2026-11-29 起三家都查;之前只查 Claude,只装 Codex 的电脑会亮红)、Claude
+/// 没登录、python3 缺席。今天的报错只有一句
 /// "连不上服务器" —— 对开发者是日志,对新用户是天书。体检把这四件事逐项探测,
 /// 每项给"人话结论 + 怎么修",绿灯的也照样列出来,让人知道检查过什么。
 ///
@@ -14,7 +16,10 @@ import SwiftUI
 @MainActor
 final class ConnectDoctor: ObservableObject {
 
-    enum Verdict { case pass, fail, skipped }
+    /// `note`: looked at, missing, and not a problem — an agent that is not
+    /// installed while another one is (2026-11-29: a Codex-only Mac read a red
+    /// "Claude Code not installed", though every conversation it held worked).
+    enum Verdict { case pass, fail, skipped, note }
 
     struct Check: Identifiable {
         let id: String
@@ -66,6 +71,9 @@ final class ConnectDoctor: ObservableObject {
       printf '%s' "$p"
     }
     echo "CLAUDE=$(find_cli claude)"
+    echo "CODEX=$(find_cli codex)"
+    cur="$(find_cli agent)"; [ -n "$cur" ] || cur="$(find_cli cursor-agent)"
+    echo "CURSOR=$cur"
     echo "CREDS=$( { [ -s "$HOME/.claude/.credentials.json" ] || [ -s "$HOME/.claude.json" ]; } && echo yes || echo no)"
     echo "PYTHON=$(command -v python3)"
     echo "SCRIPTS=$( [ -s "$HOME/.pervio/bin/.pervio-rev" ] && echo yes || echo no)"
@@ -82,7 +90,8 @@ final class ConnectDoctor: ObservableObject {
         } catch {
             checks = [Self.sshFailure(error)] + [
                 Check(id: "claude", title: L.doctorClaudeTitle(), verdict: .skipped, detail: L.doctorSkipped()),
-                Check(id: "creds", title: L.doctorCredsTitle(), verdict: .skipped, detail: L.doctorSkipped()),
+                Check(id: "codex", title: L.doctorCodexTitle(), verdict: .skipped, detail: L.doctorSkipped()),
+                Check(id: "cursor", title: L.doctorCursorTitle(), verdict: .skipped, detail: L.doctorSkipped()),
                 Check(id: "python", title: L.doctorPythonTitle(), verdict: .skipped, detail: L.doctorSkipped()),
             ]
             return
@@ -111,20 +120,31 @@ final class ConnectDoctor: ObservableObject {
             kv[String(line[..<eq]).trimmingCharacters(in: .whitespaces)] =
                 String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
         }
-        let claudePath = kv["CLAUDE"] ?? ""
-        var out: [Check] = []
-        out.append(claudePath.isEmpty
-            ? Check(id: "claude", title: L.doctorClaudeTitle(), verdict: .fail, detail: L.doctorClaudeMissing())
-            : Check(id: "claude", title: L.doctorClaudeTitle(), verdict: .pass, detail: claudePath))
+        // One agent is enough: Claude Code, Codex and Cursor each hold a
+        // conversation on their own. A missing one is red only when there is
+        // none at all — then every row says how to install it, the first one
+        // saying that any one will do.
+        let claude = kv["CLAUDE"] ?? "", codex = kv["CODEX"] ?? "", cursor = kv["CURSOR"] ?? ""
+        let anyAgent = !(claude.isEmpty && codex.isEmpty && cursor.isEmpty)
+        func agent(_ id: String, _ title: String, _ path: String, missing: String) -> Check {
+            if !path.isEmpty { return Check(id: id, title: title, verdict: .pass, detail: path) }
+            return anyAgent ? Check(id: id, title: title, verdict: .note, detail: L.doctorAgentAbsent())
+                            : Check(id: id, title: title, verdict: .fail, detail: missing)
+        }
+        var out: [Check] = [agent("claude", L.doctorClaudeTitle(), claude, missing: L.doctorClaudeMissing())]
         // Login state is a heuristic (credential files), so the words say
-        // "似乎" — an honest maybe beats a confident wrong.
-        if claudePath.isEmpty {
-            out.append(Check(id: "creds", title: L.doctorCredsTitle(), verdict: .skipped, detail: L.doctorSkipped()))
-        } else {
+        // "似乎" — an honest maybe beats a confident wrong. Asked only of an
+        // installed Claude; not signed in is red only when Claude is the one
+        // agent there.
+        if !claude.isEmpty {
             out.append(kv["CREDS"] == "yes"
                 ? Check(id: "creds", title: L.doctorCredsTitle(), verdict: .pass, detail: L.doctorCredsPass())
-                : Check(id: "creds", title: L.doctorCredsTitle(), verdict: .fail, detail: L.doctorCredsMissing()))
+                : (codex.isEmpty && cursor.isEmpty)
+                    ? Check(id: "creds", title: L.doctorCredsTitle(), verdict: .fail, detail: L.doctorCredsMissing())
+                    : Check(id: "creds", title: L.doctorCredsTitle(), verdict: .note, detail: L.doctorCredsOptional()))
         }
+        out.append(agent("codex", L.doctorCodexTitle(), codex, missing: L.doctorCodexMissing()))
+        out.append(agent("cursor", L.doctorCursorTitle(), cursor, missing: L.doctorCursorMissing()))
         out.append((kv["PYTHON"] ?? "").isEmpty
             ? Check(id: "python", title: L.doctorPythonTitle(), verdict: .fail, detail: L.doctorPythonMissing())
             : Check(id: "python", title: L.doctorPythonTitle(), verdict: .pass, detail: kv["PYTHON"] ?? ""))
@@ -159,8 +179,15 @@ final class ConnectDoctor: ObservableObject {
 struct ConnectDoctorView: View {
     let profile: ServerProfile
     let secret: String
-    @StateObject private var doctor = ConnectDoctor()
+    @StateObject private var doctor: ConnectDoctor
     @Environment(\.dismiss) private var dismiss
+
+    /// `ssh` is for a test that draws the page from a made-up computer; the app passes none.
+    init(profile: ServerProfile, secret: String, ssh: (any SSHCommanding)? = nil) {
+        self.profile = profile
+        self.secret = secret
+        _doctor = StateObject(wrappedValue: ConnectDoctor(ssh: ssh))
+    }
 
     var body: some View {
         NavigationStack {
@@ -181,6 +208,8 @@ struct ConnectDoctorView: View {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
                             case .skipped:
                                 Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                            case .note:
+                                Image(systemName: "circle").foregroundStyle(.secondary)
                             }
                             Text(c.title).font(.subheadline.weight(.semibold))
                         }

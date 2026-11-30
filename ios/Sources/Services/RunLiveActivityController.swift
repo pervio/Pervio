@@ -65,11 +65,38 @@ final class RunLiveActivityController {
     var onPushToken: ((String, Data) -> Void)?
     var onActivityEnded: ((String) -> Void)?
 
+    /// What the card may say of the work. The task's words, the project's or
+    /// workflow's name, and what it is doing right now ("Edit LoginConfig.kt")
+    /// only for someone who chose notifications with content (`.full`). With
+    /// "no content" the card says "Pervio" and its status ("Working…"), the
+    /// timer and the trail — nothing else: the card is on the Lock Screen and
+    /// in the Dynamic Island, and "no content" has to mean it there as well
+    /// (2026-11-29; until then it showed the first 60 characters of the task).
+    struct Shown: Equatable {
+        var project: String
+        var preview: String
+        var detail: String
+        var toolLine: String
+        var toolIcon: String
+    }
+
+    nonisolated static func shown(project: String, preview: String, detail: String,
+                                  toolLine: String, toolIcon: String, mode: NotificationMode) -> Shown {
+        guard mode == .full else { return Shown(project: "Pervio", preview: "", detail: "", toolLine: "", toolIcon: "") }
+        return Shown(project: project, preview: preview, detail: detail, toolLine: toolLine, toolIcon: toolIcon)
+    }
+
     /// Begin (or restart) the Live Activity for a run (or a workflow — same card,
     /// workflow-flavored strings). `startedAt` lets an attach show true elapsed.
     func start(project: String, preview: String, status: String, runId: String,
                detail: String = "", startedAt: Date = Date()) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // "Only when opened" (NotificationMode.onOpen): the computer sends this
+        // phone nothing, so layer 3 — the push that ends the card once iOS has
+        // suspended the app — does not exist. A card started anyway would go on
+        // saying "running" about work that had finished, which is worse than no
+        // card; so none is started.
+        guard NotificationMode.current.usesRemote else { return }
         // Replace any existing activity immediately — no lingering "final frame".
         if let existing = activity {
             let oldId = self.runId
@@ -93,12 +120,14 @@ final class RunLiveActivityController {
         stepETA = 0
         self.runId = runId
         publishedToken = ""
-        let attributes = RunActivityAttributes(project: project, preview: preview,
+        let shown = Self.shown(project: project, preview: preview, detail: detail,
+                               toolLine: "", toolIcon: "", mode: NotificationMode.current)
+        let attributes = RunActivityAttributes(project: shown.project, preview: shown.preview,
                                                startedAt: startedAt, runId: runId)
         // `stepStartedAt` is stamped NOW, not from `startedAt`: the filling cell
         // shows the step being walked, and attaching to a two-hour-old workflow
         // must not hand it a cell that was "due" an hour and fifty minutes ago.
-        let state = RunActivityAttributes.ContentState(status: status, detail: detail,
+        let state = RunActivityAttributes.ContentState(status: status, detail: shown.detail,
                                                        finished: false, step: 0,
                                                        stepsDone: 0, stepsTotal: 0, failed: false,
                                                        stepStartedAt: Self.nowEpoch())
@@ -145,13 +174,15 @@ final class RunLiveActivityController {
     ///
     /// `onEnded` retires each swept card's push token; the owning controller is long
     /// gone by then, so the poller supplies it.
-    static func reconcile(runningRunIds: Set<String>, onEnded: ((String) -> Void)? = nil) {
+    static func reconcile(runningRunIds: Set<String>, grace: TimeInterval = 30,
+                          onEnded: ((String) -> Void)? = nil) {
         let now = Date()
         for activity in Activity<RunActivityAttributes>.activities
         // 30s grace so a just-started activity isn't killed by a poll snapshot taken
         // microseconds before its run registered. Older ones whose run isn't running
-        // (incl. pre-update cards with no runId) get cleared.
-        where now.timeIntervalSince(activity.attributes.startedAt) > 30
+        // (incl. pre-update cards with no runId) get cleared. (`grace: 0` ends every
+        // card not named — what turning remote notifications off asks for.)
+        where now.timeIntervalSince(activity.attributes.startedAt) > grace
             && !runningRunIds.contains(activity.attributes.runId) {
             let id = activity.attributes.runId
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
@@ -185,10 +216,12 @@ final class RunLiveActivityController {
         step += 1
         if let d = stepsDone { self.stepsDone = max(0, d) }
         if let t = stepsTotal { self.stepsTotal = max(0, t) }
-        if let i = toolIcon { self.toolIcon = i }
-        if let l = toolLine { self.toolLine = l }
+        let shown = Self.shown(project: "", preview: "", detail: detail, toolLine: toolLine ?? self.toolLine,
+                               toolIcon: toolIcon ?? self.toolIcon, mode: NotificationMode.current)
+        if toolIcon != nil { self.toolIcon = shown.toolIcon }
+        if toolLine != nil { self.toolLine = shown.toolLine }
         if let e = stepETA { self.stepETA = max(0, e) }
-        let state = RunActivityAttributes.ContentState(status: status, detail: detail,
+        let state = RunActivityAttributes.ContentState(status: status, detail: shown.detail,
                                                        finished: false, step: step,
                                                        stepsDone: self.stepsDone,
                                                        stepsTotal: self.stepsTotal, failed: false,

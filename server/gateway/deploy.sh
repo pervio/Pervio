@@ -12,11 +12,11 @@ APNS="$HOME/.pervio/apns"
 [ -f "$APNS"/AuthKey_*.p8 ] || { echo "no APNs key in $APNS"; exit 1; }
 
 echo "== 传文件"
-scp -q "$here/pervio-push-gateway.py" "$here/pervio-push-gateway.service" \
+scp -q "$here/pervio-push-gateway.py" "$here/pervio_fcm.py" "$here/pervio-push-gateway.service" \
        "$here/Caddyfile" "$APNS"/AuthKey_*.p8 "$APNS/key_id" "$APNS/issuer_id" \
        "$HOST":/tmp/pervio-gw/ 2>/dev/null || {
   ssh "$HOST" 'mkdir -p /tmp/pervio-gw'
-  scp -q "$here/pervio-push-gateway.py" "$here/pervio-push-gateway.service" \
+  scp -q "$here/pervio-push-gateway.py" "$here/pervio_fcm.py" "$here/pervio-push-gateway.service" \
          "$here/Caddyfile" "$APNS"/AuthKey_*.p8 "$APNS/key_id" "$APNS/issuer_id" \
          "$HOST":/tmp/pervio-gw/
 }
@@ -27,6 +27,8 @@ set -euo pipefail
 id -u pervio-gw >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin pervio-gw
 mkdir -p /opt/pervio-gateway /etc/pervio-gateway
 install -m 0644 /tmp/pervio-gw/pervio-push-gateway.py /opt/pervio-gateway/
+install -m 0644 /tmp/pervio-gw/pervio_fcm.py /opt/pervio-gateway/
+# FCM credentials are provisioned separately; never copy them from the repo.
 install -m 0640 -g pervio-gw /tmp/pervio-gw/AuthKey_*.p8 /etc/pervio-gateway/
 install -m 0640 -g pervio-gw /tmp/pervio-gw/key_id /tmp/pervio-gw/issuer_id /etc/pervio-gateway/
 install -m 0644 /tmp/pervio-gw/pervio-push-gateway.service /etc/systemd/system/

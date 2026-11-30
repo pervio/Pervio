@@ -206,6 +206,7 @@ bash scripts/test-release.sh --live                # 真 agent 契约套件
 | 注入、路径穿越、两个工作流互不干扰、文件权限 | `test_orchestrate_security.py` |
 | 删除工作流 / 删除定时任务这类**不可逆**操作 | `test_orchestrate_delete.py`(服务端,已收录进 `run_all.sh`)+ `ios/Tests/Store/WorkflowDeleteTests.swift`(B2:删成功要真到服务器;删失败要把行放回来并说明原因;**服务端已经把它从 `list` 里删掉了、重新拉取也看不见它**的那种失败,错误行必须活过这次刷新;定时的删除/停用失败同样要说话)|
 | 扇出:上一步产出一个列表,每项各起一个子 agent | `test_fanout.py` + `test_fanout_e2e.py`(真 agent) |
+| 几份工作树同时建、同时删不互相撞;建失败后的重试真能成功;建不出来时把 git 的原话带回手机 | `test_worktrees.py` |
 | 子 agent 派发的五道闸(授权/降级/深度/预算/并发) | `test_dispatch.py` + `test_dispatch_e2e.py`(真 agent) |
 | 每步可以带一条 `verify` 命令(不过就不算 done)、整个工作流可以带 `setup`(每个新工作树跑一次) | `test_orchestrate_unit.py`(U10) |
 | 超时、进程组回收、僵尸进程识别 | `test_audit_fixes.py` |

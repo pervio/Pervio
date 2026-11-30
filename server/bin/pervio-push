@@ -23,6 +23,10 @@ LAYOUT (mirrors ~/.pervio/asc/, the TestFlight key):
     ~/.pervio/apns/key_id               the 10-char Key ID (else inferred from filename)
     ~/.pervio/apns/issuer_id            the 10-char Team ID (the JWT issuer)
     ~/.pervio/push/tokens/<device>      one hex device token per file (phone uploads these)
+    ~/.pervio/push/tokens-nocontent/<device>
+                                        the same, for a phone set to "no content": it is
+                                        told THAT something changed, never what (see
+                                        apns_recipients)
     ~/.pervio/push/liveactivity/<runId> one hex ACTIVITY token per live run (ditto)
 
 SIGNING, PURE-PYTHON + openssl (no cryptography module on this box):
@@ -35,7 +39,7 @@ SIGNING, PURE-PYTHON + openssl (no cryptography module on this box):
 SUBCOMMANDS:
     pervio-push send  --title T --body B [--thread ID] [--sandbox] [--dry-run]
     pervio-push dry-run  --title T --body B [...]     # alias for `send --dry-run`
-    pervio-push check [--sandbox]                     # is the key + a token present?
+    pervio-push check [--sandbox] [--device ID]       # is the key + a token present?
     pervio-push liveactivity --run R [--event end|update] [--status S] [--detail D]
                              [--step N] [--steps-done N] [--steps-total N] [--failed]
                              [--tool-icon SYMBOL] [--tool-line TEXT] [--step-eta SECS]
@@ -63,13 +67,39 @@ import base64
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
 
 HOME = os.path.expanduser("~")
 APNS_DIR = os.path.join(HOME, ".pervio", "apns")
 TOKENS_DIR = os.path.join(HOME, ".pervio", "push", "tokens")
+# A phone whose owner chose "no content" files its token HERE instead of in
+# TOKENS_DIR, and gets one fixed sentence in place of every title and body.
+# A second directory rather than a flag beside the token, so that the choice
+# fails closed: the scripts on a computer are re-paved by whichever phone
+# connects, and an older app paves an older pervio-push. That older script
+# has never heard of this directory, finds no token for the phone, and sends
+# NOTHING — where a flag it did not know to read would have been ignored and
+# the project name and the task's words sent after all.
+BARE_TOKENS_DIR = os.path.join(HOME, ".pervio", "push", "tokens-nocontent")
+LANG_FILE = os.path.join(HOME, ".pervio", "push", "lang")
+FCM_TOKENS_DIR = os.path.join(HOME, ".pervio", "push", "fcm-tokens")
+FCM_TOKEN_RE = re.compile(r"[A-Za-z0-9_:-]{20,2048}\Z")
+# An Android phone set to "full" files its token beside the others, in a
+# directory of its own (`fcm-tokens-full`); the old directory keeps meaning
+# what it always meant — the fixed sentence. So an update changes nothing
+# anyone receives, and a script too old to know the new directory sends such a
+# phone nothing at all rather than words it was never asked for.
+FCM_THREAD_RE = re.compile(r"pervio-[a-z]{2,16}(-[A-Za-z0-9_-]{1,64})?\Z")
+FCM_TITLE_MAX = 120
+FCM_BODY_MAX = 300
+
+
+def fcm_full_dir():
+    return FCM_TOKENS_DIR + "-full"
 # One file per LIVE run: <runId> -> that Live Activity's own push token. Written by
 # the phone when it starts the activity, removed when the activity ends.
 LA_TOKENS_DIR = os.path.join(HOME, ".pervio", "push", "liveactivity")
@@ -216,36 +246,53 @@ def _read_small(path):
         return ""
 
 
-def list_tokens(device=""):
-    """Every device token the phone(s) have uploaded. One hex string per file;
-    files are deduped by content so two devices with the same token (shouldn't
-    happen) collapse to one send. Returns a sorted list (deterministic for tests).
+def _tokens_in(directory, device=""):
+    """The valid tokens filed in one directory, as a set. `device` narrows it
+    to that phone's file. The name is only ever COMPARED, never joined into a
+    path, so it needs no escaping."""
+    found = set()
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return found
+    for name in names:
+        if name.startswith("."):
+            continue
+        if device and name != device:
+            continue
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            continue
+        # A device token is 64+ hex chars. Be lenient but reject obvious junk so a
+        # stray file can't become a garbage :path.
+        tok = _read_small(path).strip().lower()
+        if _is_token(tok):
+            found.add(tok)
+    return found
+
+
+def apns_recipients(device=""):
+    """Every phone to tell, as sorted (token, bare) pairs — `bare` is True for
+    a phone that asked for no content (its token is in BARE_TOKENS_DIR).
+
+    Deduped by token, so two files holding the same token (shouldn't happen)
+    are one send; a token filed in BOTH directories counts as bare — when the
+    two disagree, the answer that says less wins.
 
     `device` narrows it to ONE phone — the one that started the work (pervio-run
     records it, the phone sends it when it starts a run). Who starts a task is
     the only one told it finished; a Mac with two phones on it used to buzz both
     (2026-10-15: 谁发的推给谁). A device with no token on file gets nothing —
     it could not be reached anyway, and the others were not asked."""
-    seen = {}
-    try:
-        names = os.listdir(TOKENS_DIR)
-    except OSError:
-        return []
-    for name in names:
-        if name.startswith("."):
-            continue
-        if device and name != device:
-            continue
-        path = os.path.join(TOKENS_DIR, name)
-        if not os.path.isfile(path):
-            continue
-        tok = _read_small(path)
-        # A device token is 64+ hex chars. Be lenient but reject obvious junk so a
-        # stray file can't become a garbage :path.
-        tok = tok.strip().lower()
-        if _is_token(tok):
-            seen[tok] = True
-    return sorted(seen.keys())
+    bare = _tokens_in(BARE_TOKENS_DIR, device)
+    full = _tokens_in(TOKENS_DIR, device) - bare
+    return sorted([(t, False) for t in full] + [(t, True) for t in bare])
+
+
+def list_tokens(device=""):
+    """The tokens alone, sorted (deterministic for tests) — for callers that
+    only count them."""
+    return [t for t, _ in apns_recipients(device)]
 
 
 def _is_token(tok):
@@ -387,6 +434,29 @@ def build_payload(title, body, thread):
     content-available flag off — this is a user-facing lock-screen alert, not a
     silent background push."""
     aps = {"alert": {"title": title, "body": body}, "sound": "default"}
+    if thread:
+        aps["thread-id"] = thread
+    return {"aps": aps}
+
+
+def bare_text():
+    """The one sentence a "no content" phone is sent, whatever happened — the
+    same words the Android app shows for its own content-free notice. In the
+    phone's language (the file the app writes beside its token), by the rule
+    `_pervio_lib.push_lang` reads it with: anything that is not English is the
+    shipped default."""
+    if _read_small(LANG_FILE).lower().startswith("en"):
+        return "A task has an update. Open Pervio to see its status."
+    return "任务状态有更新，打开 Pervio 查看。"
+
+
+def build_bare_payload(thread):
+    """What a "no content" phone gets in place of build_payload: no title, the
+    fixed sentence for a body, the same sound. Nothing the caller passed as
+    title or body is in it. The thread stays — a random id (pervio-run-<12
+    hex>, pervio-wf-…, pervio-group-…) or a fixed word, never anything a
+    person typed, and it is what lets a tap open the right conversation."""
+    aps = {"alert": {"body": bare_text()}, "sound": "default"}
     if thread:
         aps["thread-id"] = thread
     return {"aps": aps}
@@ -590,9 +660,29 @@ def cmd_send(argv, force_dry=False):
         _log("nothing to send (no --title/--body)")
         return 0
 
+    # Independent of the APNs credential/token path. An Android phone gets the
+    # thread a tap opens, and the title/body only if it chose "full" (its token
+    # is filed in fcm-tokens-full); every other one the fixed sentence.
+    send_fcm(args.get("device", ""), dry=dry, sandbox=args["sandbox"],
+             title=title, body=body, thread=args["thread"])
+
     key = find_key()
-    tokens = list_tokens(args.get("device", ""))
+    # Who to tell, and how much: a phone set to "no content" gets the fixed
+    # sentence, whatever this call was given to say. Decided HERE, the one
+    # place every sender's words pass through (pervio-run, pervio-approve,
+    # pervio-codex-app, pervio-group, pervio-orchestrate), so none of them can
+    # forget to ask.
+    recips = apns_recipients(args.get("device", ""))
+    tokens = [t for t, _ in recips]
+
+    def payload_for(bare):
+        if bare:
+            return build_bare_payload(args["thread"])
+        return build_payload(title, body, args["thread"])
+
     if args.get("device") and not tokens:
+        if fcm_tokens(args["device"]):
+            return 0
         _log("no token on file for device %s — nobody else is told" % args["device"])
         return 0
 
@@ -600,7 +690,10 @@ def cmd_send(argv, force_dry=False):
     # we sign for real (so the dump is faithful); if not, we use a placeholder token
     # and an unsigned marker so the SHAPE is still visible for review/tests.
     if dry:
-        payload = build_payload(title, body, args["thread"])
+        # The first recipient's request, exactly as it would be sent — a
+        # "no content" phone's dump shows the fixed sentence, not the words
+        # passed in. With no token on file the shape is the full one.
+        payload = payload_for(recips[0][1] if recips else False)
         if key and tokens:
             key_path, key_id, team_id = key
             try:
@@ -630,10 +723,9 @@ def cmd_send(argv, force_dry=False):
             _log("no APNs key in %s and no relay — skipping push (set one up: see docs/apns.md)"
                  % APNS_DIR)
             return 0
-        payload = build_payload(title, body, args["thread"])
         sent = failed = 0
-        for token in tokens:
-            status, resp = gateway_send(gw, "alert", token, payload, args["thread"])
+        for token, bare in recips:
+            status, resp = gateway_send(gw, "alert", token, payload_for(bare), args["thread"])
             if status == 200:
                 sent += 1
             else:
@@ -652,11 +744,10 @@ def cmd_send(argv, force_dry=False):
         _log("could not sign APNs token (%s) — skipping push" % e)
         return 0
 
-    payload = build_payload(title, body, args["thread"])
     sent = 0
     failed = 0
-    for token in tokens:
-        req = build_request(host, token, jwt, payload, args["thread"])
+    for token, bare in recips:
+        req = build_request(host, token, jwt, payload_for(bare), args["thread"])
         status, resp = curl_send(req, timeout=10)
         if status == 200:
             sent += 1
@@ -679,21 +770,23 @@ def cmd_send(argv, force_dry=False):
 
 
 def _prune_token(token):
-    """Remove any token file whose content matches `token` (device un-registered)."""
-    try:
-        names = os.listdir(TOKENS_DIR)
-    except OSError:
-        return
-    for name in names:
-        if name.startswith("."):
+    """Remove any token file whose content matches `token` (device un-registered),
+    in whichever of the two directories it is filed."""
+    for directory in (TOKENS_DIR, BARE_TOKENS_DIR):
+        try:
+            names = os.listdir(directory)
+        except OSError:
             continue
-        path = os.path.join(TOKENS_DIR, name)
-        if os.path.isfile(path) and _read_small(path).strip().lower() == token:
-            try:
-                os.unlink(path)
-                _log("pruned un-registered device token %s" % name)
-            except OSError:
-                pass
+        for name in names:
+            if name.startswith("."):
+                continue
+            path = os.path.join(directory, name)
+            if os.path.isfile(path) and _read_small(path).strip().lower() == token:
+                try:
+                    os.unlink(path)
+                    _log("pruned un-registered device token %s" % name)
+                except OSError:
+                    pass
 
 
 def parse_activity_args(argv):
@@ -843,10 +936,34 @@ def cmd_check(argv):
     """Report whether push is ready. Prints a short human status to stdout and
     exits 0 if BOTH a key and at least one token are present, else 1 — so a setup
     script or the user can gate on it. Never sends anything."""
+    if "--fcm" in argv:
+        recipients = fcm_tokens()
+        url = gateway_url()
+        ready = False
+        if url and recipients:
+            try:
+                proc = subprocess.run(["curl", "-fsS", "--max-time", "6", url + "/v1/health"],
+                                      capture_output=True, timeout=8)
+                status = json.loads(proc.stdout)
+                ready = bool(status.get("ok") and status.get("fcm"))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        print("FCM configuration: %s (%d device(s)); delivery needs a phone test" %
+              ("READY" if ready else "NOT READY", len(recipients)))
+        return 0 if ready else 1
     sandbox = "--sandbox" in argv
     host = SANDBOX_HOST if sandbox else PROD_HOST
     key = find_key()
-    tokens = list_tokens()
+    # `--device ID` asks about ONE phone: a computer two phones use is READY
+    # for the one whose token it holds and not for the one that took its own
+    # away, and each app decides from the answer whether it must post the
+    # finished-task banner itself.
+    device = ""
+    if "--device" in argv and argv.index("--device") + 1 < len(argv):
+        device = argv[argv.index("--device") + 1]
+    recips = apns_recipients(device)
+    tokens = [t for t, _ in recips]
+    bare_count = sum(1 for _, bare in recips if bare)
     print("APNs push readiness (%s):" % host)
     gw = "" if key else gateway_url()
     gw_ok = gateway_healthy(gw) if gw else False
@@ -863,7 +980,12 @@ def cmd_check(argv):
         print("  key:    MISSING  — put AuthKey_<KEYID>.p8 + key_id + issuer_id "
               "in %s (see docs/apns.md)" % APNS_DIR)
     if tokens:
-        print("  tokens: OK  (%d device(s))" % len(tokens))
+        print("  tokens: OK  (%d device(s)%s)" % (
+            len(tokens), (", %d sent no content" % bare_count) if bare_count else ""))
+    elif device:
+        print("  tokens: NONE for device %s  — it has not uploaded one, or it took "
+              "its own away (notifications set to show only when the app is opened)"
+              % device)
     else:
         print("  tokens: NONE  — open the app once so the phone uploads a token "
               "to %s" % TOKENS_DIR)
@@ -878,12 +1000,147 @@ def cmd_check(argv):
     return 0 if ready else 1
 
 
-USAGE = ("usage: pervio-push <send|dry-run|check|liveactivity> "
+USAGE = ("usage: pervio-push <send|dry-run|check|liveactivity|register-fcm> "
          "[--title T --body B --thread ID --sandbox --dry-run]\n"
+         "       pervio-push register-fcm --device ID [--mode full|nocontent] (token or off on stdin)\n"
+         "       pervio-push check --fcm\n"
          "       pervio-push liveactivity --run R [--event end|update] "
          "[--status S] [--detail D] [--step N] [--steps-done N] [--steps-total N] "
          "[--failed] [--tool-icon SYMBOL] [--tool-line TEXT] [--step-eta SECS] "
          "[--dismiss-after SECS]")
+
+
+def register_fcm(argv):
+    """Token arrives on SSH stdin, not in argv/process listings or shell logs.
+    `--mode full` files it where the phone is sent the task's words; without
+    it (or `--mode nocontent`) where it is sent the fixed sentence. `off`
+    takes it out of both."""
+    mode = "nocontent"
+    if len(argv) == 4 and argv[2] == "--mode" and argv[3] in ("full", "nocontent"):
+        mode = argv[3]
+        argv = argv[:2]
+    if len(argv) != 2 or argv[0] != "--device" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", argv[1]):
+        return 2
+    token = sys.stdin.read(2049).strip()
+    if token != "off" and not FCM_TOKEN_RE.fullmatch(token):
+        return 2
+    here = fcm_full_dir() if mode == "full" else FCM_TOKENS_DIR
+    other = FCM_TOKENS_DIR if mode == "full" else fcm_full_dir()
+    for d in ([FCM_TOKENS_DIR, fcm_full_dir()] if token == "off" else [other]):
+        try:
+            os.unlink(os.path.join(d, argv[1]))
+        except FileNotFoundError:
+            pass
+    if token == "off":
+        return 0
+    path = os.path.join(here, argv[1])
+    os.makedirs(here, mode=0o700, exist_ok=True)
+    fd, stage = tempfile.mkstemp(prefix=".token-", dir=here)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(token)
+        os.replace(stage, path)
+    finally:
+        if os.path.exists(stage):
+            os.unlink(stage)
+    return 0
+
+
+def fcm_tokens(device=""):
+    """(path, token) for every Android phone on file, those set to "full" and
+    the rest alike; `fcm_is_full(path)` says which."""
+    entries = []
+    for d in (FCM_TOKENS_DIR, fcm_full_dir()):
+        try:
+            entries += [(d, name) for name in sorted(os.listdir(d))]
+        except OSError:
+            pass
+    result = []
+    seen = set()
+    for d, name in entries:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", name) or (device and name != device):
+            continue
+        path = os.path.join(d, name)
+        if os.path.islink(path):
+            continue
+        try:
+            with open(path) as stream:
+                token = stream.read(2049).strip()
+        except OSError:
+            continue
+        if FCM_TOKEN_RE.fullmatch(token) and token not in seen:
+            seen.add(token)
+            result.append((path, token))
+    return result
+
+
+def fcm_is_full(path):
+    return os.path.dirname(path) == fcm_full_dir()
+
+
+def fcm_request(token, full, title="", body="", thread=""):
+    """What the relay is asked for one phone: the token; the thread a tap
+    opens (a random id of a fixed shape, never anyone's words); and only for a
+    phone set to "full", the title and body — cut to what a notification
+    shows, with nothing but plain characters and line breaks."""
+    req = {"token": token}
+    if thread and FCM_THREAD_RE.fullmatch(thread):
+        req["thread"] = thread
+    if full:
+        def clean(text, limit):
+            text = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", text or "").strip()
+            return text[:limit]
+        t, b = clean(title, FCM_TITLE_MAX), clean(body, FCM_BODY_MAX)
+        if b:
+            req["body"] = b
+            if t:
+                req["title"] = t
+        elif t:
+            req["body"] = t
+    return req
+
+
+def send_fcm(device="", dry=False, sandbox=False, title="", body="", thread=""):
+    tokens = fcm_tokens(device)
+    if not tokens or sandbox:
+        return
+    if dry:
+        full = sum(1 for path, _ in tokens if fcm_is_full(path))
+        _log("FCM dry-run: %d device(s), %d with the task's words, tokens redacted" % (len(tokens), full))
+        return
+    url = gateway_url()
+    if not url:
+        return
+    for path, token in tokens:
+        # stdin keeps this bearer-like registration token out of process argv.
+        cmd = ["curl", "-s", "-S", "--max-time", "15", "-X", "POST",
+               "-H", "content-type: application/json", "--data-binary", "@-",
+               url + "/v1/fcm/push"]
+        req = fcm_request(token, fcm_is_full(path), title, body, thread)
+        try:
+            proc = subprocess.run(cmd, input=json.dumps(req).encode(),
+                                  capture_output=True, timeout=20)
+            result = json.loads(proc.stdout)
+            if not isinstance(result, dict):
+                raise ValueError("invalid response")
+            # A relay that has not been updated takes the token alone: asked again
+            # that way, the phone still hears something — what it heard before.
+            if not result.get("ok") and result.get("error") == "invalid request" and len(req) > 1:
+                proc = subprocess.run(cmd, input=json.dumps({"token": token}).encode(),
+                                      capture_output=True, timeout=20)
+                result = json.loads(proc.stdout)
+                if not isinstance(result, dict):
+                    raise ValueError("invalid response")
+            if result.get("ok"):
+                _log("FCM delivered to provider")
+            else:
+                _log("FCM delivery failed (HTTP/provider status %s)" % result.get("fcm", "unknown"))
+                # Only UNREGISTERED is definitive. Permission/auth/network
+                # failures must never erase a valid device's registration.
+                if result.get("errorCode") == "UNREGISTERED" and _read_small(path) == token:
+                    os.unlink(path)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            _log("FCM unavailable; task result is unaffected")
 
 
 def main(argv):
@@ -892,6 +1149,8 @@ def main(argv):
         return 2
     cmd = argv[0]
     rest = argv[1:]
+    if cmd == "register-fcm":
+        return register_fcm(rest)
     if cmd == "send":
         return cmd_send(rest)
     if cmd == "dry-run":

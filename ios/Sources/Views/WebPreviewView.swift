@@ -128,6 +128,9 @@ final class WebPreviewModel: NSObject, ObservableObject {
             let t = SSHTunnel(opener: ssh, targetPort: port)
             let local = try await t.start(preferring: port)
             tunnel = t
+            // The pipe carries only what shows its word: the web view is given it
+            // before it asks for anything, or its first request would be refused.
+            await Self.giveWord(t.token, to: webView.configuration.websiteDataStore.httpCookieStore)
             phase = .up(localPort: local)
             load()
         } catch {
@@ -149,6 +152,16 @@ final class WebPreviewModel: NSObject, ObservableObject {
     func disconnect() async {
         await tearDown()
         phase = .down("")
+    }
+
+    /// The pipe's word, as a cookie for the pipe's end on this phone (the
+    /// address the page is loaded at, and the other name for it). The store
+    /// is this web view's own and does not outlive it (`.nonPersistent()`);
+    /// the page's scripts cannot read the cookie (HttpOnly).
+    static func giveWord(_ token: String, to store: WKHTTPCookieStore) async {
+        for host in ["127.0.0.1", "localhost"] {
+            if let cookie = PreviewGate.cookie(token: token, host: host) { await store.setCookie(cookie) }
+        }
     }
 
     private func tearDown() async {

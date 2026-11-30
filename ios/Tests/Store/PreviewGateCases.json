@@ -1,0 +1,111 @@
+{
+ "about": "The web preview's gate: what the listener on the phone's loopback makes of the first bytes of a connection, given the word only the preview's own page carries (as the cookie pervio_gate). admit = carry it to the computer; refuse = answer 403, close, and never open a stream to the computer; more = the request's head has not all arrived. Written by hand. Read by ios/Tests/Store/WebPreviewTests.swift and by the Android app's tests, so the two apps cannot let in different things.",
+ "token": "5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968",
+ "cases": [
+  {
+   "name": "the preview's own request",
+   "bytes": "GET / HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "its cookie among a site's own",
+   "bytes": "GET /app.js HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nCookie: theme=dark; pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968; sid=abc\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "no space after the colon, none after the semicolon",
+   "bytes": "GET / HTTP/1.1\r\nCookie:a=1;pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "the header's name in small letters",
+   "bytes": "GET / HTTP/1.1\r\ncookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "two cookie headers, the second carries it",
+   "bytes": "GET / HTTP/1.1\r\nCookie: a=1\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "a page's live-reload socket",
+   "bytes": "GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:5173\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+   "expect": "admit"
+  },
+  {
+   "name": "a form sent, its body already arriving",
+   "bytes": "POST /api/save HTTP/1.1\r\nContent-Length: 9\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\nname=test",
+   "expect": "admit"
+  },
+  {
+   "name": "another app: no cookie at all",
+   "bytes": "GET / HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nUser-Agent: okhttp/4.12\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "another app guessing",
+   "bytes": "GET / HTTP/1.1\r\nCookie: pervio_gate=00000000000000000000000000000000\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the right word with more after it",
+   "bytes": "GET / HTTP/1.1\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968x\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the right word under a longer name",
+   "bytes": "GET / HTTP/1.1\r\nCookie: xpervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the name in capitals is another cookie",
+   "bytes": "GET / HTTP/1.1\r\nCookie: PERVIO_GATE=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the word in the address, not in a cookie",
+   "bytes": "GET /?pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968 HTTP/1.1\r\nHost: 127.0.0.1:3000\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the word in some other header",
+   "bytes": "GET / HTTP/1.1\r\nX-Cookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\nReferer: http://127.0.0.1/?pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "the word only in the body",
+   "bytes": "POST / HTTP/1.1\r\nContent-Length: 60\r\n\r\n\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "an empty cookie",
+   "bytes": "GET / HTTP/1.1\r\nCookie: pervio_gate=\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "not a request at all: an encrypted hello",
+   "bytes": "\u0016\u0003\u0001\u0002\u0000\u0001\u0000\u0001\u00fc\u0003\u0003",
+   "expect": "refuse"
+  },
+  {
+   "name": "a method in small letters is not one a browser sends",
+   "bytes": "get / HTTP/1.1\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n\r\n",
+   "expect": "refuse"
+  },
+  {
+   "name": "nothing yet",
+   "bytes": "",
+   "expect": "more"
+  },
+  {
+   "name": "the head still arriving, its cookie already there",
+   "bytes": "GET / HTTP/1.1\r\nCookie: pervio_gate=5f3c9a1e7b2d4c6f8a0e1d2c3b4a5968\r\n",
+   "expect": "more"
+  },
+  {
+   "name": "the first line still arriving",
+   "bytes": "GET / HT",
+   "expect": "more"
+  }
+ ]
+}
