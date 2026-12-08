@@ -100,7 +100,7 @@ Pervio 通过 SSH 连接你自己的 Mac,Tailscale 负责两台设备之间的�
 
    免费的 Hobby 账号就能登录。Cursor 的登录态在 `~/.cursor/`,SSH 下能用。它的模型菜单是账号自己的(`agent models`),手机连上后自动拿到。
 
-   **Antigravity**(谷歌的 `agy`,2026-12 起支持:iPhone 版从 build 202612071548 起,安卓版从下一个安装包起)
+   **Antigravity**(谷歌的 `agy`,2026-12 起支持:iPhone 版从 build 202612071548 起,安卓版从 v1.0-beta.2 的安装包起)
 
    ```
    brew install --cask antigravity-cli       # 不用 Homebrew: curl -fsSL https://antigravity.google/cli/install.sh | bash

@@ -17,6 +17,7 @@ Pervio 是一个轻量级的手机 app，通过 SSH 连接你的电脑，直接�
 ![Claude Code](docs/img/readme/agent-claude-code.svg)
 ![Codex](docs/img/readme/agent-codex.svg)
 ![Cursor](docs/img/readme/agent-cursor.svg)
+![Antigravity](docs/img/readme/agent-antigravity.svg)
 
 </div>
 
@@ -35,7 +36,7 @@ Pervio 是一个轻量级的手机 app，通过 SSH 连接你的电脑，直接�
 
 其他功能都使用同一条 SSH 连接，电脑上无需额外安装软件，只有终端功能需要 tmux：
 
-- **引擎和供应商。** Pervio 使用你在电脑上已安装并登录的 Claude Code、Codex 或 Cursor，也支持切换到智谱 GLM、Kimi、MiniMax、DeepSeek、通义千问、OpenRouter 等第三方供应商，API key 只保存在电脑上。
+- **引擎和供应商。** Pervio 使用你在电脑上已安装并登录的 Claude Code、Codex、Cursor 或 Antigravity，也支持切换到智谱 GLM、Kimi、MiniMax、DeepSeek、通义千问、OpenRouter 等第三方供应商，API key 只保存在电脑上。
 - **网页预览。** 你可以通过 SSH 在手机上打开电脑 localhost 上的网页，例如开发服务器和文档站，无需对外开放网页端口。
 - **终端。** 终端基于 tmux，因此断线后会话仍会保留，重新连接即可回到之前的界面。
 - **文件。** 你可以将照片、手机上的文件、电脑上的文件和目录，以及以往的对话添加到当前对话中。回复中出现的文件路径也可以直接点开查看。
@@ -51,7 +52,7 @@ Pervio 是一个轻量级的手机 app，通过 SSH 连接你的电脑，直接�
 
 ## 开始用
 
-需要一部 iOS 17 及以上的 iPhone，和一台 Mac 或 Linux 电脑：开启 SSH（Mac 上叫「远程登录」），有 `python3`，Claude Code、Codex、Cursor 至少安装并登录一个，要用终端再装 `tmux`。手机要能连到电脑：同一个 Wi-Fi 就能试，出门在外推荐 [Tailscale](https://tailscale.com)。下面的步骤按 Mac 写。
+需要一部 iOS 17 及以上的 iPhone，和一台 Mac 或 Linux 电脑：开启 SSH（Mac 上叫「远程登录」），有 `python3`，Claude Code、Codex、Cursor、Antigravity 至少安装并登录一个，要用终端再装 `tmux`。手机要能连到电脑：同一个 Wi-Fi 就能试，出门在外推荐 [Tailscale](https://tailscale.com)。下面的步骤按 Mac 写。
 
 安卓手机用公测版：安装包在 [Releases 页](https://github.com/pervio/Pervio/releases)，源码在 [`android/`](android/README.md)。
 
@@ -63,6 +64,7 @@ Pervio 是一个轻量级的手机 app，通过 SSH 连接你的电脑，直接�
    npm install -g @anthropic-ai/claude-code && claude     # Claude Code
    npm install -g @openai/codex && codex login            # 或 Codex
    curl https://cursor.com/install -fsS | bash            # 或 Cursor,然后 agent login
+   brew install --cask antigravity-cli && agy             # 或 Antigravity
    ```
 
 4. 给手机生成一把 SSH 密钥（也可以用密码，密钥更安全）：

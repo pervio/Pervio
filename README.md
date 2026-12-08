@@ -17,6 +17,7 @@ There's no Pervio account to create or extra background service to set up.
 ![Claude Code](docs/img/readme/agent-claude-code.svg)
 ![Codex](docs/img/readme/agent-codex.svg)
 ![Cursor](docs/img/readme/agent-cursor.svg)
+![Antigravity](docs/img/readme/agent-antigravity.svg)
 
 </div>
 
@@ -53,10 +54,10 @@ There's no Pervio account to create or extra background service to set up.
 The rest uses the same SSH connection, with nothing else to install on the
 computer (the terminal needs tmux):
 
-- **Engines and providers.** Claude Code, Codex and Cursor all work, and it is
-  the copy already installed and logged in on your computer. You can also
-  switch to a third-party provider such as GLM, Kimi, MiniMax, DeepSeek, Qwen
-  or OpenRouter. API keys are stored only on the computer.
+- **Engines and providers.** Claude Code, Codex, Cursor and Antigravity all
+  work, and it is the copy already installed and logged in on your computer.
+  You can also switch to a third-party provider such as GLM, Kimi, MiniMax,
+  DeepSeek, Qwen or OpenRouter. API keys are stored only on the computer.
 - **Web preview.** A page on your computer's localhost, such as a dev server or
   a docs site, opens directly on the phone, with no port opened to the outside.
 - **Terminal.** It is tmux underneath, so the session survives a dropped
@@ -90,7 +91,8 @@ session stays alive in tmux until you close it.
 
 You need an iPhone on iOS 17 or later and a Mac or Linux computer with SSH
 enabled (Remote Login on a Mac), `python3`, and at least one of Claude Code,
-Codex or Cursor installed and signed in. Add `tmux` if you want the terminal.
+Codex, Cursor or Antigravity installed and signed in. Add `tmux` if you want
+the terminal.
 The phone has to be able to reach the computer: the same Wi-Fi is enough to try
 it, and [Tailscale](https://tailscale.com) is the easy way from anywhere. The
 steps below are for a Mac.
@@ -107,6 +109,7 @@ in [`android/`](android/README.md).
    npm install -g @anthropic-ai/claude-code && claude     # Claude Code
    npm install -g @openai/codex && codex login            # or Codex
    curl https://cursor.com/install -fsS | bash            # or Cursor, then: agent login
+   brew install --cask antigravity-cli && agy             # or Antigravity
    ```
 
 4. Make an SSH key for the phone (a password also works, a key is better):

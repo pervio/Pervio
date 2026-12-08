@@ -205,7 +205,8 @@ for label, lw, value, vw, ground, slug in FACTS:
               (a + 2) * 5, lw, label, a * 10 + b * 5 - 10, vw, value))
     io.open("%s/badge-%s.svg" % (out, slug), "w", encoding="utf-8").write(svg)
     print("  badge-%s.svg  %d x 20  %d bytes" % (slug, a + b, len(svg.encode("utf-8"))))
-AGENTS = [("Claude Code", 690, "claude-code"), ("Codex", 350, "codex"), ("Cursor", 370, "cursor")]
+AGENTS = [("Claude Code", 690, "claude-code"), ("Codex", 350, "codex"), ("Cursor", 370, "cursor"),
+          ("Antigravity", 600, "antigravity")]
 for name, tw, mark in AGENTS:
     src = io.open("%s/%s.imageset/%s.svg" % (assets, mark, mark), encoding="utf-8").read()
     root = re.search(r"<svg\b[^>]*>", src).group(0)
