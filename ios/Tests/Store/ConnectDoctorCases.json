@@ -2,8 +2,8 @@
  "about": "The connection check-up's verdicts, one case per kind of computer: the probe's answer, and the rows that must come of it in order (id, verdict). Written by hand, not by a server command (so it lives here and not in Fixtures/, which holds only generated output). Read by ios/Tests/Store/ConnectDoctorTests.swift and by the Android app's tests, so the two apps cannot judge a computer differently. pass = green, fail = red, note = grey: missing and not a problem.",
  "cases": [
   {
-   "name": "all three, Claude signed in",
-   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "name": "all four, Claude signed in",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=/Users/me/.local/bin/agent\nANTIGRAVITY=/opt/homebrew/bin/agy\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -19,6 +19,10 @@
     ],
     [
      "cursor",
+     "pass"
+    ],
+    [
+     "antigravity",
      "pass"
     ],
     [
@@ -29,7 +33,7 @@
   },
   {
    "name": "Codex only: the computer that read red although every conversation on it worked",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -41,6 +45,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -51,7 +59,7 @@
   },
   {
    "name": "Codex only, with Claude's files left behind: no login row for a Claude that is not there",
-   "probe": "CLAUDE=\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=\nCREDS=yes\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -63,6 +71,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -73,7 +85,7 @@
   },
   {
    "name": "Cursor only",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -88,6 +100,10 @@
      "pass"
     ],
     [
+     "antigravity",
+     "note"
+    ],
+    [
      "python",
      "pass"
     ]
@@ -95,7 +111,7 @@
   },
   {
    "name": "Claude only, signed in",
-   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=yes\nCODEX=\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -111,6 +127,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -121,7 +141,7 @@
   },
   {
    "name": "Claude only, not signed in: nothing else can hold a conversation",
-   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -137,6 +157,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -147,7 +171,7 @@
   },
   {
    "name": "Claude not signed in, Codex there",
-   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -163,6 +187,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -173,7 +201,7 @@
   },
   {
    "name": "Claude not signed in, Cursor there",
-   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=/Users/me/.local/bin/agent\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -192,6 +220,10 @@
      "pass"
     ],
     [
+     "antigravity",
+     "note"
+    ],
+    [
      "python",
      "pass"
     ]
@@ -199,7 +231,7 @@
   },
   {
    "name": "no agent at all",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -211,6 +243,10 @@
     ],
     [
      "cursor",
+     "fail"
+    ],
+    [
+     "antigravity",
      "fail"
     ],
     [
@@ -221,7 +257,7 @@
   },
   {
    "name": "no agent, no python, scripts not laid down",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nPYTHON=\nSCRIPTS=no\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nANTIGRAVITY=\nPYTHON=\nSCRIPTS=no\n",
    "expect": [
     [
      "claude",
@@ -233,6 +269,10 @@
     ],
     [
      "cursor",
+     "fail"
+    ],
+    [
+     "antigravity",
      "fail"
     ],
     [
@@ -247,7 +287,7 @@
   },
   {
    "name": "Codex only, no python",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=\nSCRIPTS=yes\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nANTIGRAVITY=\nPYTHON=\nSCRIPTS=yes\n",
    "expect": [
     [
      "claude",
@@ -259,6 +299,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -269,7 +313,7 @@
   },
   {
    "name": "Codex only, scripts not laid down",
-   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=no\n",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nANTIGRAVITY=\nPYTHON=/usr/bin/python3\nSCRIPTS=no\n",
    "expect": [
     [
      "claude",
@@ -281,6 +325,10 @@
     ],
     [
      "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
      "note"
     ],
     [
@@ -310,8 +358,94 @@
      "fail"
     ],
     [
+     "antigravity",
+     "fail"
+    ],
+    [
      "python",
      "fail"
+    ]
+   ]
+  },
+  {
+   "name": "Antigravity only",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=\nCURSOR=\nANTIGRAVITY=/opt/homebrew/bin/agy\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
+     "pass"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "Claude not signed in, Antigravity there",
+   "probe": "CLAUDE=/Users/me/.local/bin/claude\nCREDS=no\nCODEX=\nCURSOR=\nANTIGRAVITY=/opt/homebrew/bin/agy\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "pass"
+    ],
+    [
+     "creds",
+     "note"
+    ],
+    [
+     "codex",
+     "note"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
+     "pass"
+    ],
+    [
+     "python",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "name": "an answer with no ANTIGRAVITY line (a check-up from before the fourth agent): read as not there, Codex still enough",
+   "probe": "CLAUDE=\nCREDS=no\nCODEX=/opt/homebrew/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n",
+   "expect": [
+    [
+     "claude",
+     "note"
+    ],
+    [
+     "codex",
+     "pass"
+    ],
+    [
+     "cursor",
+     "note"
+    ],
+    [
+     "antigravity",
+     "note"
+    ],
+    [
+     "python",
+     "pass"
     ]
    ]
   }

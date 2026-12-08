@@ -991,7 +991,7 @@ enum ContextDocEngines {
     }
     /// The engine's icon asset.
     static func icon(_ b: AgentBackend) -> String {
-        switch b { case .claude: return "claude-code"; case .codex: return "codex"; case .cursor: return "cursor" }
+        b.iconAsset
     }
 }
 

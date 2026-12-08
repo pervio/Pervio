@@ -81,6 +81,21 @@ final class DecodingTests: XCTestCase {
         XCTAssertFalse(turns.contains { $0.text.contains("ide_context") })
     }
 
+    /// A saved Codex conversation is handed over differently: every turn's
+    /// words are in `text` and `blocks` is an EMPTY list (pervio-sessions'
+    /// _codex_transcript). The page shows the words because a reply without
+    /// segments falls back to its text (ChatView.assistantBody) — the rule the
+    /// Android app is held to against this same file, having once shown a
+    /// reopened Codex conversation with none of its answers (2026-12-01).
+    func testACodexTranscriptCarriesItsWordsAndAnEmptyListOfBlocks() throws {
+        let turns = try Fixture.decode([TranscriptTurn].self, "transcript-codex")
+        XCTAssertEqual(turns.map(\.role), ["user", "assistant"])
+        let reply = turns[1]
+        XCTAssertEqual(reply.text, "看完了,连接层没问题。")
+        XCTAssertEqual(reply.blocks?.count, 0)
+        XCTAssertEqual(reply.tools, [])
+    }
+
     func testSearchFixtureDecodesHitsAcrossBackends() throws {
         let hits = try Fixture.decode([SessionSearchHit].self, "search")
         XCTAssertEqual(hits.count, 3)

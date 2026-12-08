@@ -255,6 +255,51 @@ final class SmokeTests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", marker, marker)).firstMatch
     }
 
+    // MARK: - Flow 1b′: a conversation on the fourth engine, Antigravity (REAL sandbox)
+
+    /// Pick Antigravity in the engine badge, send a message, read its answer.
+    ///
+    /// What a green proves, end to end: the sandbox's `pervio-chat engines`
+    /// names `agy` and the phone offers it; the turn is started with
+    /// `--backend antigravity`; the stand-in `agy` (server/tests/shim/agy, which
+    /// prints what a real agy 1.5.25 printed) answers in Antigravity's own
+    /// events; pervio-antigravity-stream — laid down on the sandbox by the app
+    /// itself, with the module it needs beside it — says them in Claude's; and
+    /// the phone renders the words. The answer carries what this test typed.
+    func testAnAntigravityConversationRoundTrips() throws {
+        let cfg = try requireEnv(Env.config)
+        let nonce = ProcessInfo.processInfo.environment[Env.nonce] ?? "smokefallback"
+
+        let app = XCUIApplication()
+        app.launchArguments = ["--pervio-uitest-reset", "--pervio-uitest-config=\(cfg)"]
+        app.launch()
+        dismissSystemPrompt()
+        XCTAssertTrue(homeServerLine(app).waitForExistence(timeout: 30),
+                      "Injected profile never appeared on the home screen. \(dump(app))")
+        let composer = try openNewChat(app)
+
+        let badge = app.buttons["engine-badge"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 20), "No engine badge in the chat header. \(dump(app))")
+        badge.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Antigravity · ")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 20),
+                      "The badge menu offers no Antigravity — `pervio-chat engines` on the sandbox did not "
+                      + "name agy, or the phone did not take it. \(dump(app))")
+        item.tap()
+
+        composer.tap()
+        composer.typeText(nonce + "ag1")
+        try sendButton(app).tap()
+        XCTAssertTrue(echo(app, nonce + "ag1").waitForExistence(timeout: replyTimeout),
+                      "No reply from Antigravity carrying what was typed. \(dump(app))")
+        // Claude's stand-in echoes as well: only agy's signs its answer, so a
+        // pick that did not take (the turn going to Claude) is not a pass.
+        let signed = "PERVIO_ECHO \(nonce)ag1 (the Antigravity stand-in)"
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", signed, signed)).firstMatch.waitForExistence(timeout: 10),
+                      "A reply came, but not from the Antigravity stand-in — the engine picked in the badge did not ride the turn. \(dump(app))")
+    }
+
     // MARK: - Flow 1c: a reply landing while you read history must not move you (REAL sandbox)
 
     /// The complaint (2026-10-15): "每次有新消息就弹到最下面" — reading older

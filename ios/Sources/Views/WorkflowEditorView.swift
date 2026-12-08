@@ -26,6 +26,9 @@ struct DraftStep: Identifiable, Equatable {
     // Cursor axis: its own model menu (empty = auto); the run mode rides `perm`
     // (plan → --mode plan, bypassPermissions → --force); no effort knob.
     var cursorModel: String = ""
+    // Antigravity axis: the same shape — its own model ids (empty = its
+    // default), the run mode on `perm`, no effort knob.
+    var antigravityModel: String = ""
 
     var verify: String = ""             // optional shell gate (exit 0 = pass)
     var allowNetwork: Bool = false      // Claude only: allow WebFetch (no bypass)
@@ -88,6 +91,10 @@ struct DraftStep: Identifiable, Equatable {
             s.perm = perm
             let m = cursorModel.trimmingCharacters(in: .whitespaces)
             if !m.isEmpty { s.model = m }
+        } else if backend == .antigravity {
+            s.perm = perm
+            let m = antigravityModel.trimmingCharacters(in: .whitespaces)
+            if !m.isEmpty { s.model = m }
         } else {
             s.perm = perm
             let m = claudeModel.trimmingCharacters(in: .whitespaces)
@@ -144,6 +151,8 @@ extension DraftStep {
             codexEffort = s.effort ?? ""
         } else if s.backend == .cursor {
             cursorModel = s.model ?? ""
+        } else if s.backend == .antigravity {
+            antigravityModel = s.model ?? ""
         } else {
             claudeModel = s.model ?? ""
             claudeEffort = s.effort ?? ""
@@ -1039,7 +1048,8 @@ struct WorkflowStepEditorView: View {
             .listRowBackground(Palette.surface)
 
             if !step.isShell {
-                if step.backend == .codex { codexSections } else if step.backend == .cursor { cursorSections } else { claudeSections }
+                if step.backend == .codex { codexSections } else if step.backend == .cursor { cursorSections }
+                else if step.backend == .antigravity { antigravitySections } else { claudeSections }
             }
 
             if !step.isShell && step.backend == .claude {
@@ -1240,6 +1250,42 @@ struct WorkflowStepEditorView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+        .listRowBackground(Palette.surface)
+    }
+
+    // MARK: Antigravity knobs — its own model ids and three ways to run; no effort
+
+    @ViewBuilder private var antigravitySections: some View {
+        Section {
+            TextField("antigravity model (empty = its default)", text: $step.antigravityModel)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+            Menu("Quick pick…") {
+                ForEach(ModelOption.antigravityPresets) { m in
+                    Button(m.label) { step.antigravityModel = m.value }
+                }
+            }
+            .font(.callout)
+        } header: {
+            Text("Model")
+        } footer: {
+            Text("Your Google account's models (`agy models` on the computer). Empty = Antigravity's own default; effort is part of the model name.")
+        }
+        .listRowBackground(Palette.surface)
+
+        Section {
+            ForEach(CursorRunMode.antigravity) { mode in
+                Button { step.perm = mode.id } label: {
+                    optionRow(icon: mode.icon, title: mode.title, subtitle: mode.subtitle,
+                              dangerous: mode.isDangerous,
+                              selected: CursorRunMode.named(step.perm, for: .antigravity).id == mode.id)
+                }
+                .buttonStyle(.plain)
+            }
+        } header: {
+            Text("Run mode")
+        } footer: {
+            Text("A step has nobody to ask: what would need your approval is refused and the step ends there.")
         }
         .listRowBackground(Palette.surface)
     }

@@ -52,6 +52,16 @@ final class DoctorProbeTransportTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    /// Is an agent installed for the whole machine — in one of the places the
+    /// probe looks whatever the home folder is? A scratch home cannot hide
+    /// that, and this computer has one (`/opt/homebrew/bin/agy`, since
+    /// 2026-12-07): the tests below say what they expect either way.
+    private func machineWide(_ name: String, on ssh: SSHService) async throws -> Bool {
+        let out = try await ssh.runCommand(
+            "for d in /opt/homebrew/bin /usr/local/bin /snap/bin /opt/local/bin; do [ -x \"$d/\(name)\" ] && echo yes; done; true")
+        return out.contains("yes")
+    }
+
     func testClaudeIsFoundWhereItsInstallerPutsIt() async throws {
         try await withScratch { ssh, base in
             for place in [".local/bin", ".nvm/versions/node/v22.1.0/bin", "Library/pnpm"] {
@@ -64,8 +74,13 @@ final class DoctorProbeTransportTests: XCTestCase {
             // …and where there is none — no agent at all — it still says so.
             _ = try await ssh.runCommand("mkdir -p \(q(base + "/empty"))")
             let checks = try await probe(in: base + "/empty", on: ssh)
-            XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "python", "scripts"])
-            XCTAssertEqual(checks.prefix(3).map(\.verdict), [.fail, .fail, .fail])
+            XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "antigravity", "python", "scripts"])
+            if try await machineWide("agy", on: ssh) {
+                // Not "no agent at all" on this machine: Antigravity is there for every home, so the other three are grey.
+                XCTAssertEqual(checks.prefix(4).map(\.verdict), [.note, .note, .note, .pass])
+            } else {
+                XCTAssertEqual(checks.prefix(4).map(\.verdict), [.fail, .fail, .fail, .fail])
+            }
             XCTAssertEqual(checks.first { $0.id == "python" }?.verdict, .pass, "the other lines of the probe still answer")
         }
     }
@@ -73,23 +88,27 @@ final class DoctorProbeTransportTests: XCTestCase {
     /// One agent is enough, whichever it is, wherever its installer put it.
     func testCodexAloneOrCursorAloneIsNotAFault() async throws {
         try await withScratch { ssh, base in
-            let cases: [(label: String, place: String, name: String, row: String)] = [
+            var cases: [(label: String, place: String, name: String, row: String)] = [
                 ("codex", ".local/bin", "codex", "codex"),
                 ("codex-nvm", ".nvm/versions/node/v22.1.0/bin", "codex", "codex"),
                 ("cursor", ".local/bin", "agent", "cursor"),
                 ("cursor-old-name", ".local/bin", "cursor-agent", "cursor"),
             ]
+            // Antigravity alone, in a home's own folder — where the machine has none of its own
+            // (the probe's later places win, so a machine-wide agy is what it would name instead).
+            let agyEverywhere = try await machineWide("agy", on: ssh)
+            if !agyEverywhere { cases.append(("antigravity", ".local/bin", "agy", "antigravity")) }
             for c in cases {
                 let h = try await home(base, c.label, place: c.place, names: [c.name], on: ssh)
                 let checks = try await probe(in: h, on: ssh)
                 let summary = checks.map { "\($0.id) \($0.verdict)" }
                 // A home our scripts were never laid down in ends with the forecast that they will be.
-                XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "python", "scripts"], "\(c.label): \(summary)")
+                XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "antigravity", "python", "scripts"], "\(c.label): \(summary)")
                 XCTAssertFalse(checks.contains { $0.verdict == .fail }, "\(c.label): \(summary)")
                 let found = try XCTUnwrap(checks.first { $0.id == c.row })
                 XCTAssertEqual(found.verdict, .pass, c.label)
                 XCTAssertEqual(found.detail, h + "/" + c.place + "/" + c.name, c.label)
-                XCTAssertEqual(checks.filter { $0.verdict == .note }.count, 2, "\(c.label): the other two are grey: \(summary)")
+                XCTAssertEqual(checks.filter { $0.verdict == .note }.count, agyEverywhere ? 2 : 3, "\(c.label): the others are grey: \(summary)")
             }
         }
     }
@@ -108,6 +127,7 @@ final class DoctorProbeTransportTests: XCTestCase {
         XCTAssertEqual(doctor.checks.first { $0.id == "claude" }?.verdict, .pass, "\(summary)")
         XCTAssertEqual(doctor.checks.first { $0.id == "codex" }?.verdict, .pass, "\(summary)")
         XCTAssertEqual(doctor.checks.first { $0.id == "cursor" }?.verdict, .pass, "\(summary)")
+        XCTAssertEqual(doctor.checks.first { $0.id == "antigravity" }?.verdict, .pass, "the sandbox has a stand-in agy too: \(summary)")
         XCTAssertFalse(doctor.checks.contains { $0.verdict == .fail }, "\(summary)")
     }
 }

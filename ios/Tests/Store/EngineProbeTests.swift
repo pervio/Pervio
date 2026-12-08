@@ -86,10 +86,10 @@ final class EngineProviderTests: XCTestCase {
         XCTAssertEqual(EngineProbe.parse(#"{"claude": "", "codex": "", "cursor": "/x/agent", "tmux": "", "cursorLogin": true}"#)?.cursorLogin, true)
         XCTAssertEqual(EngineProbe.parse(probeJSON)?.cursorKey, false, "an older server's answer has no key field")
         XCTAssertEqual(EngineProbe.parse(probeJSON)?.cursorLogin, false)
-        XCTAssertEqual(ChatStore.failureHint("Run security unlock-keychain and try again"), L.cursorKeychainHint())
+        XCTAssertEqual(ChatStore.failureHint("Run security unlock-keychain and try again", backend: .cursor), L.cursorKeychainHint())
         // Codex's writer lock reads as the takeover hint since 2026-11-11 (a living run's refusal lands as a result, with no other place to say it).
-        XCTAssertEqual(ChatStore.failureHint("Error: thread X already has an active writer"), L.takeoverHint())
-        XCTAssertNil(ChatStore.failureHint(""))
+        XCTAssertEqual(ChatStore.failureHint("Error: thread X already has an active writer", backend: .codex), L.takeoverHint())
+        XCTAssertNil(ChatStore.failureHint("", backend: .cursor))
     }
 
     func testProbeCarriesCursorAndTheRosterAndTheOldShapeStillDecodes() {

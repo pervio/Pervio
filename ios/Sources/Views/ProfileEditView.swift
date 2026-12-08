@@ -152,6 +152,18 @@ struct ProfileEditView: View {
                         Picker("Default effort", selection: $profile.codexEffort) {
                             ForEach(CodexEffortOption.all) { e in Text(e.label).tag(e.value) }
                         }
+                    } else if profile.backend == .antigravity {
+                        Picker("Default run mode", selection: Binding(
+                            get: { CursorRunMode.named(profile.permissionMode, for: .antigravity).id },
+                            set: { profile.permissionMode = $0 })) {
+                            ForEach(CursorRunMode.antigravity) { mode in Text(mode.title).tag(mode.id) }
+                        }
+                        TextField("Antigravity model (empty = its default)", text: $profile.antigravityModel)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Menu("Quick pick model…") {
+                            ForEach(ModelOption.antigravityPresets) { m in Button(m.label) { profile.antigravityModel = m.value } }
+                        }
+                        .font(.callout)
                     } else if profile.backend == .cursor {
                         Picker("Default run mode", selection: Binding(
                             get: { CursorRunMode.named(profile.permissionMode).id },

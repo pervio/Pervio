@@ -34,6 +34,15 @@ Only two textual normalizations are applied to raw stdout, both unavoidable and
 both applied identically on every run:
   1. the throwaway $HOME path        → /home/pervio
   2. the uuid4 hex of an uploads doc → 32 zeros
+and a third on the Antigravity live streams alone:
+  3. "duration_ms": <n>              → "duration_ms": 0   (the translator times
+     the turn itself, so the number is this run's wall clock)
+
+The Antigravity fixtures (events/antigravity-*.jsonl, transcript-antigravity)
+are the one place the input state is not hand-built: it is agy's own store,
+rebuilt from the recordings of a real agy in server/tests/antigravity/. The
+*.jsonl ones are what pervio-antigravity-stream prints for a recorded turn —
+the lines the phone's parser is handed, live.
 """
 import base64
 import json
@@ -48,6 +57,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "..", ".."))
 BIN = os.path.join(REPO, "server", "bin")
 SESSIONS = os.path.join(BIN, "pervio-sessions")
+AGS = os.path.join(BIN, "pervio-antigravity-stream")
+AGY_REC = os.path.join(HERE, "antigravity")
 ORCH = os.path.join(BIN, "pervio-orchestrate")
 PRUN = os.path.join(BIN, "pervio-run")
 SWIFT_SSH = os.path.join(REPO, "ios", "Sources", "Services", "SSHService.swift")
@@ -93,12 +104,23 @@ def normalize(text, home):
 
 def emit(name, raw, home, command, note=""):
     """Store one command's stdout as a fixture — VERBATIM, byte for byte (after
-    the two documented normalizations). It is only parsed here to fail loudly if
-    a script ever prints something that isn't JSON."""
+    the documented normalizations). It is only parsed here to fail loudly if
+    a script ever prints something that isn't JSON. A name ending in .jsonl is
+    a stream: one JSON value a line."""
     body = normalize(raw, home)
-    json.loads(body)
+    if name.endswith(".jsonl"):
+        body = re.sub(r'"duration_ms": \d+', '"duration_ms": 0', body)
+        for line in body.splitlines():
+            json.loads(line)
+    else:
+        json.loads(body)
     PROVENANCE.append((name, command, note))
     return name, body
+
+
+def fixture_file(name):
+    """events/x.jsonl stays as named; everything else is <name>.json."""
+    return name if name.endswith(".jsonl") else name + ".json"
 
 
 def writelines(path, objs):
@@ -260,6 +282,74 @@ REVIEW_SPEC = {
          "verify": "bash server/tests/run_all.sh"},
     ],
 }
+
+
+AGY_CASES = ("text", "tools", "denied", "plan", "subagent")
+
+
+def agy_id(case, n=1):
+    return "%08d-0000-4000-8000-%012d" % (AGY_CASES.index(case) + 1, n)
+
+
+def agy_text(name, case, home):
+    """One recording as it would be on this (throwaway) computer: its made-up
+    home folder is this one, its ids this case's own block."""
+    with open(os.path.join(AGY_REC, name), encoding="utf-8") as f:
+        text = f.read()
+    text = text.replace("00000000-0000-4000-8000-", "%08d-0000-4000-8000-" % (AGY_CASES.index(case) + 1))
+    return text.replace("/home/pervio", home)
+
+
+def seed_antigravity(home):
+    """agy's store as the recorded turns left it: the readable records, the plan
+    file, and its index (in WAL mode with no side files, as when none runs)."""
+    import sqlite3
+    root = os.path.join(home, ".gemini", "antigravity-cli")
+    proj = os.path.join(home, "probe", "proj")
+    os.makedirs(proj, exist_ok=True)
+    os.makedirs(root, exist_ok=True)
+    rows = []
+    for case in AGY_CASES:
+        records = [(agy_id(case), "%s.main.record.jsonl" % case, "", 0)]
+        if case == "subagent":
+            records.append((agy_id(case, 2), "subagent.sub.record.jsonl", agy_id(case), 1))
+        for cid, name, parent, depth in records:
+            d = os.path.join(root, "brain", cid, ".system_generated", "logs")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "transcript_full.jsonl"), "w", encoding="utf-8") as f:
+                f.write(agy_text(name, case, home))
+            # agy's working copy: without it the conversation is one agy no longer has
+            os.makedirs(os.path.join(root, "conversations"), exist_ok=True)
+            with open(os.path.join(root, "conversations", cid + ".db"), "w") as f:
+                f.write("stand-in for agy's working copy\n")
+            rows.append((cid, "", 5, "2026-08-01 00:%02d:00+00:00" % (len(rows) + 1),
+                         json.dumps(["file://" + proj]), "CASCADE_RUN_STATUS_IDLE", parent, depth))
+    with open(os.path.join(root, "brain", agy_id("plan"), "implementation_plan.md"), "w", encoding="utf-8") as f:
+        f.write(agy_text("plan.plan.md", "plan", home))
+    db = os.path.join(root, "conversation_summaries.db")
+    c = sqlite3.connect(db)
+    c.execute("pragma journal_mode=wal")
+    c.execute("create table conversation_summaries (conversation_id text primary key, preview text, step_count integer, "
+              "last_modified_time text, workspace_uris text, status text, parent_conversation_id text, nesting_depth integer)")
+    c.executemany("insert into conversation_summaries values (?,?,?,?,?,?,?,?)", rows)
+    c.commit()
+    c.execute("pragma wal_checkpoint(truncate)")
+    c.close()
+    for side in ("-wal", "-shm"):
+        try:
+            os.remove(db + side)
+        except OSError:
+            pass
+    return proj
+
+
+def agy_live(case, name, home):
+    """What pervio-antigravity-stream prints for one recorded turn."""
+    p = subprocess.run([PY, AGS], input=agy_text("%s.%s.stream.jsonl" % (case, name), case, home),
+                       env=dict(os.environ, HOME=home, TZ="UTC"), capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit("FAILED (%d): pervio-antigravity-stream < %s.%s\n%s" % (p.returncode, case, name, p.stderr[:2000]))
+    return p.stdout
 
 
 def seed_templates(home):
@@ -477,6 +567,10 @@ def export(home):
     add("transcript", run([PY, SESSIONS, "transcript", "--dir", PROJECT_A,
                            "--session", SESSION_A], home),
         "pervio-sessions transcript --dir %s --session %s" % (PROJECT_A, SESSION_A))
+    add("transcript-codex", run([PY, SESSIONS, "transcript", "--dir", PROJECT_A,
+                                 "--session", CODEX_THREAD, "--limit", "60", "--backend", "codex"], home),
+        "pervio-sessions transcript --dir %s --session %s --limit 60 --backend codex" % (PROJECT_A, CODEX_THREAD),
+        "a saved Codex reply: its words in `text`, and an EMPTY `blocks` — a phone must show the words")
     add("search", run([PY, SESSIONS, "search", "--query", "pervio", "--limit", "30"], home),
         "pervio-sessions search --query pervio --limit 30",
         "cross-project, claude + codex")
@@ -509,6 +603,20 @@ def export(home):
     add("serverfs-file-binary", fs_run("file", os.path.join(browse, "photo.bin"), home),
         "SSHService.serverFsScript: file <binary file>",
         "in-band {\"error\": \"binary\"}")
+    # Antigravity — seeded LAST, so nothing above lists its conversations.
+    agy_proj = seed_antigravity(home)
+    add("transcript-antigravity",
+        run([PY, SESSIONS, "transcript", "--dir", agy_proj, "--session", agy_id("tools"), "--backend", "antigravity"], home),
+        "pervio-sessions transcript --dir <proj> --session <id> --backend antigravity",
+        "a real agy turn's record: seven model requests folded into one turn, tool rows with the live ids")
+    for case, name, note in (
+            ("text", "first", "a plain answer; six retries of the model service said as thinking text"),
+            ("tools", "main", "TodoWrite / Read / Bash / Write / Edit rows; the result is the last step's text"),
+            ("denied", "main", "a refused command: the row fails, the turn is an error that says why"),
+            ("plan", "main", "the plan file as ExitPlanMode, the text the phone's plan sheet shows"),
+            ("subagent", "main", "a sub-agent: a Task row, task_started, task_notification with its report")):
+        add("events/antigravity-%s.jsonl" % case, agy_live(case, name, home),
+            "pervio-antigravity-stream < server/tests/antigravity/%s.%s.stream.jsonl" % (case, name), note)
     return out
 
 
@@ -518,9 +626,11 @@ Generated — do NOT edit by hand.
 
     python3 server/tests/export_fixtures.py
 
-Every *.json here is the verbatim stdout of one real server command, run against
-a throwaway $HOME built by that script (see its header for the two normalizations
-and the single stubbed boundary). `bash server/tests/run_all.sh` re-exports and
+Every *.json here, and every events/antigravity-*.jsonl, is the verbatim stdout of
+one real server command, run against a throwaway $HOME built by that script (see
+its header for the normalizations and the single stubbed boundary). (The other
+files under events/ are a different thing: copies of server/tests/corpus, kept
+by capture_corpus.py.) `bash server/tests/run_all.sh` re-exports and
 fails if anything drifted, so a server-side shape change shows up as a red test
 instead of a silently stale fixture.
 
@@ -531,7 +641,7 @@ instead of a silently stale fixture.
 
 def readme(files):
     import datetime
-    rows = "".join("| `%s.json` | `%s` | %s |\n" % (n, c, note) for n, c, note in PROVENANCE)
+    rows = "".join("| `%s` | `%s` | %s |\n" % (fixture_file(n), c, note) for n, c, note in PROVENANCE)
     return README_HEAD + rows + (
         "\nLast regenerated: %s (informational — the freshness check compares the "
         "*.json fixtures only).\n" % datetime.date.today().isoformat())
@@ -548,13 +658,13 @@ def main():
     if check:
         stale = []
         for name, body in files:
-            path = os.path.join(FIXTURES, name + ".json")
+            path = os.path.join(FIXTURES, fixture_file(name))
             try:
                 have = open(path, encoding="utf-8").read()
             except OSError:
                 have = None
             if have != body:
-                stale.append(name + ".json" + ("" if have is not None else " (missing)"))
+                stale.append(fixture_file(name) + ("" if have is not None else " (missing)"))
         if stale:
             print("FAIL fixtures are stale (server output no longer matches):")
             for s in stale:
@@ -567,7 +677,7 @@ def main():
 
     os.makedirs(FIXTURES, exist_ok=True)
     for name, body in files:
-        with open(os.path.join(FIXTURES, name + ".json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(FIXTURES, fixture_file(name)), "w", encoding="utf-8") as f:
             f.write(body)
     with open(os.path.join(FIXTURES, "README.md"), "w", encoding="utf-8") as f:
         f.write(readme(files))

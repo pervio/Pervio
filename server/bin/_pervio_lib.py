@@ -464,6 +464,19 @@ def codex_models():
     return [r[2] for r in rows] or [dict(m) for m in CHAT_MODELS["codex"]]
 
 
+def antigravity_models():
+    """Antigravity's menu is the account's own too (`agy models`), asked live
+    and cached for a day by _pervio_agy. There is no shipped fallback: which
+    models an account has is the account's business, and with none listed the
+    phone offers "the agent's own default", which is always true. Never raises
+    — a copy of these scripts without the module lists none."""
+    try:
+        import _pervio_agy
+        return _pervio_agy.models()
+    except Exception:           # noqa: BLE001
+        return []
+
+
 def models_menu():
     """What `pervio-orchestrate models` prints: tiers + chat menu, one JSON."""
     chat = dict(CHAT_MODELS)
@@ -473,6 +486,7 @@ def models_menu():
     chat["codexServiceTier"] = codex_service_tier()
     chat["codexDefaultModel"] = _codex_config_model()
     chat["cursor"] = cursor_models()
+    chat["antigravity"] = antigravity_models()
     return {"v": 1, "tiers": dict(MODEL_TIERS), "chat": chat}
 
 

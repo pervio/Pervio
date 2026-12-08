@@ -25,3 +25,11 @@ appearances; its path data had the arc flags packed lobe-icons style —
 spelled out with spaces, 2026-10-18) and Grok (grok — xAI's mark; black on light, white on dark).
 Anthropic and OpenAI need no new file: `VendorMark` points those presets at
 the claude-code and codex engine icons the app already carries.
+
+Added 2026-12-07 for the fourth engine, Google's Antigravity CLI
+(`antigravity.imageset`): lobe-icons' `antigravity` (the plain mark — its
+`antigravity-color` is drawn with masks and blur filters, which Xcode's SVG
+parser does not take), commit fa2d80f of 2026-04-09, fetched 2026-12-07, filled
+white like the Codex engine icon beside it. Stripped to viewBox + the one path.
+It is Google's trademark, used only to identify that engine in the picker and
+the conversation list.

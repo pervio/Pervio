@@ -114,6 +114,65 @@ check("two folders resolving to one path list as ONE project, sessions summed",
       and next(p["sessions"] for p in projects if p["path"] == proj_key) == 2, projects)
 
 # ---------- home: the phone's home page in one round trip (2026-10-17) ----------
+print("=== what the harness writes in the person's place is not shown as theirs ===")
+# Claude Code's own marks (a real conversation's, 2026-12-06): a sub-agent's hand-back is isMeta with an
+# origin of its own; a background task's notification has origin.kind "task-notification"; a compaction
+# summary is isCompactSummary; the person's lines have origin.kind "human" or no origin at all.
+hw_key = "/proj/harness"
+hw = os.path.join(home, ".claude", "projects", psess.encode(hw_key), "sessHW.jsonl")
+writelines(hw, [
+    {"type": "user", "isCompactSummary": True, "isVisibleInTranscriptOnly": True,
+     "message": {"content": "This session is being continued from a previous conversation. SUMMARYNEEDLE"}},
+    {"type": "user", "origin": {"kind": "human"}, "message": {"content": "count the engines please"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "looking"}]}},
+    {"type": "user", "isMeta": True, "origin": {"kind": "agent", "from": "a769"},
+     "message": {"content": [{"type": "text", "text": "Another Claude session sent a message:\n<agent-message from=\"a769\">HANDBACKNEEDLE 350 places</agent-message>"}]}},
+    {"type": "user", "origin": {"kind": "task-notification", "producer": "session-task"},
+     "message": {"content": "<task-notification> TASKNEEDLE </task-notification>"}},
+    {"type": "user", "isMeta": True, "message": {"content": "[Image: original 943x2048, displayed at 921x2000. IMAGENEEDLE]"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "there are three"}]}},
+    {"type": "user", "message": {"content": "thanks, an older line with no origin at all"}},
+])
+tr_hw, _ = sh(home, "transcript", "--dir", hw_key, "--session", "sessHW")
+words = " ".join((t.get("text") or "") for t in tr_hw)
+check("HW1 a sub-agent's hand-back, a task notification, an image note and a compaction summary are none of them turns",
+      not any(n in words for n in ("HANDBACKNEEDLE", "TASKNEEDLE", "IMAGENEEDLE", "SUMMARYNEEDLE")), words[:300])
+check("HW2 the person's own lines are all there, marked human or not marked at all",
+      [t["text"] for t in tr_hw if t["role"] == "user"] == ["count the engines please", "thanks, an older line with no origin at all"], tr_hw)
+check("HW3 a hand-back in the middle of a turn does not split it: one assistant turn, its words in order",
+      [t["text"] for t in tr_hw if t["role"] == "assistant"] == ["looking\n\nthere are three"], tr_hw)
+lst_hw, _ = sh(home, "list", "--dir", hw_key)
+check("HW4 the conversation is titled by what the person asked, not by the summary above it",
+      lst_hw and lst_hw[0]["preview"] == "count the engines please", lst_hw)
+hits_hw, _ = sh(home, "search", "--query", "HANDBACKNEEDLE")
+check("HW5 search does not find words the person never wrote or read as a reply", not hits_hw, hits_hw)
+# …and the same, when it arrives WHILE the agent is working: Claude Code then writes neither as a `user` line but
+# as a queued_command attachment — the person's own mid-turn message (shown, flagged mid) and a sub-agent's
+# hand-back (its marks on the attachment: isMeta, origin.kind "peer") side by side in the same queue.
+hq = os.path.join(home, ".claude", "projects", psess.encode(hw_key), "sessHQ.jsonl")
+writelines(hq, [
+    {"type": "user", "origin": {"kind": "human"}, "message": {"content": "map every place cursor is wired in"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "sending a helper"}]}},
+    {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "isMeta": True,
+     "origin": {"kind": "peer", "handback": True, "from": "a769", "name": "Explore"},
+     "prompt": "<agent-message from=\"a769\">\n[Subagent hand-back] QUEUEDNEEDLE 350 places</agent-message>"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "the helper is back"}]}},
+    {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"},
+     "prompt": "also look at android"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "android too"}]}},
+    {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt",
+     "prompt": "an older mid-turn line, no origin"}},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "noted"}]}},
+])
+tr_hq, _ = sh(home, "transcript", "--dir", hw_key, "--session", "sessHQ")
+check("HW6 a hand-back that arrived mid-turn is not a turn, and does not split the reply around it",
+      "QUEUEDNEEDLE" not in " ".join((t.get("text") or "") for t in tr_hq)
+      and tr_hq[1]["role"] == "assistant" and tr_hq[1]["text"] == "sending a helper\n\nthe helper is back", tr_hq)
+check("HW7 the person's own mid-turn messages still are — marked human or not marked — each flagged mid, the reply going on below",
+      [(t["text"], t.get("mid")) for t in tr_hq if t["role"] == "user"]
+      == [("map every place cursor is wired in", None), ("also look at android", True), ("an older mid-turn line, no origin", True)]
+      and [t["text"] for t in tr_hq if t["role"] == "assistant"][1:] == ["android too", "noted"], tr_hq)
+
 print("=== home (folders beneath the default folder + its own chats) ===")
 hh = tempfile.mkdtemp(prefix="psess_home_", dir="/tmp")
 D = "/base"

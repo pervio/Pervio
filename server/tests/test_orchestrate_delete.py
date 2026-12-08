@@ -252,6 +252,42 @@ check("D-codex fan-out child's rollout reaped (thread id from its stream)",
       not os.path.exists(child))
 check("D-codex unrelated rollout untouched", os.path.exists(keep))
 
+# A Cursor step's chat is in Cursor's own store. The sweep asked pervio-sessions
+# to delete it without saying whose it was; that looks in Claude's store, finds
+# nothing and answers not-found with exit 0 — so the chat stayed in the phone's
+# list after its workflow was gone (found reading the code, 2026-12-06).
+print("=== D-cursor: a Cursor step's chat goes with its workflow ===")
+import hashlib
+home = mkhome()
+wf = "cusweep000001"
+rd = mkrun(home, wf)
+
+
+def cursor_chat(cid, cwd):
+    ws = os.path.join(home, ".cursor", "chats", hashlib.md5(os.path.realpath(cwd).encode("utf-8")).hexdigest(), cid)
+    os.makedirs(ws)
+    with open(os.path.join(ws, "meta.json"), "w") as f:
+        json.dump({"cwd": os.path.realpath(cwd), "createdAtMs": 1, "updatedAtMs": 2, "hasConversation": True}, f)
+    td = os.path.join(home, ".cursor", "projects", "slug", "agent-transcripts", cid)
+    os.makedirs(td)
+    with open(os.path.join(td, cid + ".jsonl"), "w") as f:
+        f.write(json.dumps({"role": "user", "message": {"content": [{"type": "text", "text": "hi"}]}}) + "\n")
+    return ws, td
+
+
+step_ws, step_td = cursor_chat("11111111-aaaa-4bbb-8ccc-000000000001", home)
+keep_ws, keep_td = cursor_chat("11111111-aaaa-4bbb-8ccc-000000000002", home)
+with open(os.path.join(rd, "ledger.json"), "w") as f:
+    json.dump({"wfId": wf, "name": "n", "status": "done", "dir": home, "startedAt": int(time.time()),
+               "steps": [{"id": "draft", "backend": "cursor", "status": "done",
+                          "sessionId": "11111111-aaaa-4bbb-8ccc-000000000001", "sessionDir": home}]}, f)
+out, p = orch(home, "delete", "--wf", wf)
+check("D-cursor delete succeeds and the run dir is gone", p.returncode == 0 and not os.path.isdir(rd), (p.returncode, p.stderr[:150]))
+check("D-cursor the step's chat is gone from Cursor's store — its folder and its transcript",
+      not os.path.exists(step_ws) and not os.path.exists(step_td), (os.path.exists(step_ws), os.path.exists(step_td), p.stderr[:200]))
+check("D-cursor a chat the workflow did not make is untouched", os.path.isdir(keep_ws) and os.path.isdir(keep_td))
+shutil.rmtree(home, ignore_errors=True)
+
 ok = all(results)
 print("\n=== pervio-orchestrate delete/sweep: %s (%d/%d) ==="
       % ("ALL PASS ✅" if ok else "FAILURES ❌", sum(results), len(results)))

@@ -62,8 +62,8 @@ struct UsageInfo: Decodable, Equatable {
         case .codex:
             guard weekly != nil else { return nil }
             return UsageInfo(weekly: weekly, plan: plan, stale: stale)
-        case .cursor:
-            return nil                               // Cursor reports tokens per turn, no quota
+        case .cursor, .antigravity:
+            return nil                               // tokens per turn, no quota either reports
         }
     }
 }

@@ -7,12 +7,15 @@ import Foundation
 struct ChatGroup: Codable, Identifiable, Hashable {
     struct Member: Codable, Hashable {
         var session: String          // "" until the first run creates the conversation
-        var backend: String          // "claude" | "codex"
+        var backend: String          // "claude" | "codex" | "cursor" | "antigravity"
         var model: String?
         var effort: String?
         var perm: String?
         var sandbox: String?
-        var agent: AgentBackend { backend == "codex" ? .codex : .claude }
+        /// The member's engine. An engine this build does not know reads as
+        /// Claude, as before; Cursor used to as well — its members showed
+        /// Claude's icon and Claude's settings sheet (found 2026-12-06).
+        var agent: AgentBackend { AgentBackend(rawValue: backend) ?? .claude }
         /// Can this member change files? Claude: any mode but plan; Codex: any
         /// sandbox but read-only. Missing = the engine's default, which writes.
         var canWrite: Bool {

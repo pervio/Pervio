@@ -33,6 +33,15 @@ CODEX_SESS = os.path.join(HOME, ".codex", "sessions")   # Codex's separate sessi
 #   {"role":"user"|"assistant","message":{"content":[…]}} lines, Claude-like blocks, Shell/Write/Read tools)
 CURSOR_CHATS = os.path.join(HOME, ".cursor", "chats")
 CURSOR_PROJECTS = os.path.join(HOME, ".cursor", "projects")
+# Antigravity's store is read through _pervio_agy.py, the module the live
+# channel's translator uses too. A copy of these scripts without it (a
+# half-finished install) lists no Antigravity rows and is otherwise unchanged.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+try:
+    import _pervio_agy as agy   # noqa: E402
+except Exception:               # noqa: BLE001
+    agy = None
 
 # ---------- pins ledger (2026-09-08) ----------
 # The phone's "pin this conversation" used to live only in the phone's own
@@ -356,8 +365,28 @@ def cmd_tool_detail(directory, session, tool_id):
     """Return the heavy detail for ONE tool call (by its tool_use id), fetched on
     demand when the user taps its chip: Edit -> old/new, Write -> content,
     Bash -> command, ExitPlanMode -> plan text as content (truncated)."""
-    fp = _session_path(directory, session)
     out = {}
+    if (tool_id or "").startswith("agy-"):
+        # An Antigravity row (its ids are the translator's, "agy-<step>"): the
+        # detail is in agy's record, which keeps what the live stream leaves out
+        # — what a write wrote, what an edit replaced.
+        b = agy.tool_call(session, tool_id) if (agy is not None and _agy_in_dir(directory, session)) else None
+        if b:
+            inp, name = b.get("input") or {}, b.get("name", "")
+            if name in ("Edit", "NotebookEdit"):
+                if inp.get("old_string") is not None:
+                    out["oldString"] = _trunc(inp.get("old_string"))
+                if inp.get("new_string") is not None:
+                    out["newString"] = _trunc(inp.get("new_string"))
+            elif name == "Write" and inp.get("content") is not None:
+                out["content"] = _trunc(inp.get("content"))
+            elif name == "Bash" and inp.get("command") is not None:
+                out["command"] = _trunc(inp.get("command"))
+            elif name == "ExitPlanMode" and inp.get("plan") is not None:
+                out["content"] = _trunc(inp.get("plan"))
+        print(json.dumps(out))
+        return
+    fp = _session_path(directory, session)
     if tool_id and fp and os.path.isfile(fp):
         for o in _iter_json(fp):
             content = o.get("message", {}).get("content")
@@ -429,6 +458,25 @@ def _fold_app_injections(text):
     return text
 
 
+def _harness_wrote(o):
+    """A user-role line the person did not type. Claude Code marks them itself:
+    isMeta is its flag for what it adds on its own account (a skill's body, its
+    note about an attached image, a sub-agent's report handed back); origin.kind
+    is "human" for the person and something else for a notification
+    ("task-notification"); a compaction summary carries isCompactSummary. A line
+    with none of these marks is taken as the person's, as before.
+    (2026-12-06: a sub-agent's hand-back — "Another Claude session sent a
+    message: <agent-message …>", 30 KB of it — was drawn on the phone as the
+    person's own bubble. Until then the only test was whether the text began
+    with "<", and that one begins with a sentence.)"""
+    if not isinstance(o, dict):
+        return False
+    if o.get("isMeta") is True or o.get("isCompactSummary") is True:
+        return True
+    origin = o.get("origin")
+    return isinstance(origin, dict) and origin.get("kind") not in (None, "human")
+
+
 def first_user_text(fp):
     """Best-effort preview: the first *substantial* user message (so a chat that
     opens with a trivial 'd'/'hi'/'继续' gets titled by the next real message),
@@ -436,7 +484,7 @@ def first_user_text(fp):
     non-empty message if every message is short."""
     first = ""
     for o in _iter_json(fp):
-        if o.get("type") != "user":
+        if o.get("type") != "user" or _harness_wrote(o):
             continue
         content = o.get("message", {}).get("content")
         # skip tool-result-only turns
@@ -936,6 +984,132 @@ def _cursor_dialog_text(o):
     return text or None
 
 
+# ---------- Antigravity ----------
+# Where and how `agy` keeps a conversation, and why a conversation's folder is
+# "one of the folders it was given that Pervio did not add", is in
+# _pervio_agy.py (read off a real agy 1.5.25, 2026-12-07).
+UPLOADS = os.path.join(HOME, ".pervio", "uploads")
+
+
+def _agy_dirs(row, meta):
+    """The folders an Antigravity conversation counts as being IN: the ones its
+    index names, without the ones Pervio adds to a turn itself — the folders
+    the person handed this conversation (the meta ledger's `dirs`), and Pervio's
+    uploads folder (not added any more; never a project either way). agy records
+    them all alike, sorted, and nowhere says which one the conversation was
+    started in."""
+    handed = set()
+    for d in ((meta or {}).get(row.get("id")) or {}).get("dirs") or []:
+        if isinstance(d, str) and d:
+            handed.add(_expand(d).rstrip("/"))
+            handed.add(os.path.realpath(_expand(d)).rstrip("/"))
+    out = []
+    for d in row.get("dirs") or []:
+        d = d.rstrip("/")
+        if not d or under(d, UPLOADS) or d in handed or os.path.realpath(d) in handed:
+            continue
+        out.append(d)
+    return out
+
+
+def _agy_rows():
+    """The Antigravity conversations a person can open: with a record to read,
+    and not a sub-agent's own (agy refuses nothing there, but it is one step of
+    another conversation, shown in that one as a Task row)."""
+    if agy is None:
+        return []
+    return [r for r in agy.summaries() if not r["parent"] and not r["depth"] and agy.transcript_file(r["id"])]
+
+
+def _agy_preview(row):
+    text, _via = _strip_group(agy.first_user_text(row["id"]) or agy.user_text(row.get("preview") or ""))
+    return text[:200]
+
+
+def _agy_sessions_for(directory):
+    meta = _meta_load()
+    out = []
+    for r in _agy_rows():
+        if not any(_same_dir(d, directory) for d in _agy_dirs(r, meta)):
+            continue
+        fp = agy.transcript_file(r["id"])
+        out.append({"id": r["id"], "preview": _agy_preview(r),
+                    "modified": r["modified"] or int(os.path.getmtime(fp)),
+                    "bytes": os.path.getsize(fp), "backend": "antigravity"})
+    return out
+
+
+def _agy_in_dir(directory, cid):
+    meta = _meta_load()
+    return any(r["id"] == cid and any(_same_dir(d, directory) for d in _agy_dirs(r, meta)) for r in _agy_rows())
+
+
+def _agy_turns(cid):
+    """Turns in the phone's shape. agy writes one row per model request;
+    consecutive ones fold into one turn, as Claude's lines do."""
+    turns = []
+    for role, body in agy.messages(cid):
+        if role == "user":
+            text, via = _strip_group(body)
+            if not text:
+                continue
+            turn = {"role": "user", "text": text, "tools": [], "thinking": None, "blocks": []}
+            if via:
+                turn["via"] = via
+            turns.append(turn)
+            continue
+        text, tools, thinking = _text_of(body)
+        blocks = _blocks_of(body)
+        if not text and not tools:
+            continue
+        if turns and turns[-1]["role"] == "assistant":
+            cur = turns[-1]
+            cur["text"] = (cur["text"] + "\n\n" + text) if (cur["text"] and text) else (cur["text"] or text)
+            cur["tools"].extend(tools)
+            cur["blocks"].extend(blocks)
+        else:
+            turns.append({"role": "assistant", "text": text, "tools": tools,
+                          "thinking": thinking or None, "blocks": blocks})
+    return turns
+
+
+def _agy_dialog_text(o):
+    """Search predicate: an Antigravity record row's real dialogue text."""
+    kind = o.get("type")
+    if kind == "USER_INPUT":
+        text, _via = _strip_group(agy.user_text(o.get("content")))
+        return text or None
+    if kind == "PLANNER_RESPONSE":
+        c = o.get("content")
+        return c if isinstance(c, str) and c.strip() else None
+    return None
+
+
+def _agy_delete(directory, session, force):
+    """An Antigravity conversation: taken out with agy's own command, which
+    drops it from the index and removes its working copy (seen: it leaves the
+    readable record, which goes here), and the conversations of the sub-agents
+    it started with it. Bound to --dir like the others."""
+    if agy is None or not agy.ID.match(session or ""):
+        print(json.dumps({"deleted": False, "reason": "rejected"})); sys.exit(1)
+    if not _agy_in_dir(directory, session):
+        print(json.dumps({"deleted": False, "reason": "not-found"})); return
+    pins = _pins_load()
+    if session in pins and not force:
+        print(json.dumps({"deleted": False, "reason": "pinned"}))
+        print("delete refused: session %s is pinned (unpin first, or --force)" % session, file=sys.stderr)
+        sys.exit(1)
+    ok, words = agy.delete(session)
+    if not ok:
+        print(json.dumps({"deleted": False, "reason": "failed"}))
+        print("delete failed: %s" % (words or "antigravity did not remove the conversation"), file=sys.stderr)
+        sys.exit(1)
+    if session in pins:
+        del pins[session]
+        _pins_save(pins)
+    print(json.dumps({"deleted": True, "reason": "removed"}))
+
+
 def _wf_internal(path):
     """Cwds that are not "your projects", hidden from `projects` AND `search`:
 
@@ -1060,6 +1234,17 @@ def _projects_rows(root=""):
                 seen_cursor[cwd] = (n + 1, max(newest, int((meta.get("updatedAtMs") or 0) // 1000)))
         for cwd, (n, newest) in seen_cursor.items():
             out.append({"path": cwd, "sessions": n, "modified": newest})
+    seen_agy = {}
+    agy_meta = _meta_load()
+    for r in _agy_rows():
+        for cwd in _agy_dirs(r, agy_meta):
+            cwd = _user_spelling(cwd)
+            if _wf_internal(cwd) or (root and not under(cwd, root)) or not on_this_mac(cwd):
+                continue
+            n, newest = seen_agy.get(cwd, (0, 0))
+            seen_agy[cwd] = (n + 1, max(newest, r["modified"]))
+    for cwd, (n, newest) in seen_agy.items():
+        out.append({"path": cwd, "sessions": n, "modified": newest})
     # Two folders can resolve to ONE project (Claude Code's folder encoding
     # changed once — a path with a dot got a second folder — and a sandbox's
     # /var vs /private/var spelling does the same): one row per path, sessions
@@ -1143,6 +1328,7 @@ def _list_rows(directory):
     # Codex conversations for the same cwd, merged in so the phone shows both.
     out += _codex_sessions_for(directory)
     out += _cursor_sessions_for(directory)
+    out += _agy_sessions_for(directory)
     # The pin ledger rides along on the SAME round trip: every row says whether
     # it is pinned (and since when), so the phone never fetches pins separately.
     pins = _pins_load()
@@ -1218,6 +1404,8 @@ def _claude_dialog_text(o):
     if t not in ("user", "assistant"):
         return None
     if o.get("parent_tool_use_id") or o.get("isSidechain"):
+        return None
+    if t == "user" and _harness_wrote(o):
         return None
     content = o.get("message", {}).get("content")
     if t == "user" and isinstance(content, list) and content and all(
@@ -1342,18 +1530,29 @@ def cmd_search(query, limit, root=""):
                 if not cwd or not fp or _wf_internal(cwd):
                     continue
                 cand.append((os.path.getmtime(fp), fp, cwd, cid, "cursor"))
+    # Antigravity: the readable record is the candidate, under each folder the conversation counts as in.
+    agy_meta, agy_seen = _meta_load(), set()
+    for r in _agy_rows():
+        fp = agy.transcript_file(r["id"])
+        for cwd in _agy_dirs(r, agy_meta):
+            if _wf_internal(cwd) or r["id"] in agy_seen:
+                continue
+            agy_seen.add(r["id"])
+            cand.append((os.path.getmtime(fp), fp, _user_spelling(cwd), r["id"], "antigravity"))
     if root:
         cand = [c for c in cand if under(c[2], root)]
     cand.sort(key=lambda c: c[0], reverse=True)
     out = []
     for mtime, fp, path, sid, backend in cand:
         extract = (_claude_dialog_text if backend == "claude"
-                   else _cursor_dialog_text if backend == "cursor" else _codex_dialog_text)
+                   else _cursor_dialog_text if backend == "cursor"
+                   else _agy_dialog_text if backend == "antigravity" else _codex_dialog_text)
         text = _scan_file(fp, q_lower, probe, extract)
         if text is None:
             continue
         preview = (first_user_text(fp) if backend == "claude"
                    else _cursor_first_user_text(fp) if backend == "cursor"
+                   else _strip_group(agy.first_user_text(sid))[0][:200] if backend == "antigravity"
                    else _codex_first_user_text(fp))
         out.append({
             "project": path,
@@ -1372,6 +1571,10 @@ def _turns_of(directory, session, backend="claude"):
     """EVERY turn of a conversation, in order, plus the files it was read from
     — the one reader behind `transcript` (the phone's history), `turns` (the
     context export and the model's own paging) and the exports."""
+    if backend == "antigravity":
+        # Bound to --dir like the others: the record is found by id alone.
+        fp = agy.transcript_file(session) if (agy is not None and _agy_in_dir(directory, session)) else None
+        return (_agy_turns(session) if fp else []), ([fp] if fp else [])
     if backend == "cursor":
         # Bound to --dir like the other two: the transcript is found by chat id
         # alone, so the chat must belong to this directory's workspace.
@@ -1413,8 +1616,14 @@ def _turns_of(directory, session, backend="claude"):
                 if isinstance(prompt, list):
                     prompt = "\n".join(b.get("text") or "" for b in prompt if isinstance(b, dict) and b.get("type") == "text")
                 words = prompt.strip() if isinstance(prompt, str) else ""
+                # The same queue also carries what the harness has to say mid-turn —
+                # a sub-agent's report handed back — as a "prompt" like the person's,
+                # with the marks on the attachment itself (isMeta, origin.kind "peer").
+                # Not theirs: not shown as theirs (see _harness_wrote; the screenshot
+                # of 2026-12-06 was one of these, 36,000 characters in one bubble).
                 if isinstance(a, dict) and a.get("type") == "queued_command" and words \
-                        and a.get("commandMode") in (None, "prompt"):
+                        and a.get("commandMode") in (None, "prompt") \
+                        and not _harness_wrote(a) and not words.startswith("<"):
                     if cur is not None:
                         turns.append(cur)
                         cur = None
@@ -1425,6 +1634,11 @@ def _turns_of(directory, session, backend="claude"):
             # Skip subagent (Task) activity so it doesn't flatten into the main
             # transcript — matches the live-stream filter and desktop Claude Code.
             if o.get("parent_tool_use_id") or o.get("isSidechain"):
+                continue
+            # What the harness wrote in the person's place (a sub-agent's report, a
+            # task's notification, a compaction summary) is not a message of theirs,
+            # and arrives in the MIDDLE of a turn: skipped without closing the turn.
+            if t == "user" and _harness_wrote(o):
                 continue
             content = o.get("message", {}).get("content")
             # A tool-result-only user line is the MIDDLE of an assistant turn, not a
@@ -1589,6 +1803,19 @@ def cmd_context(directory, session, backend="claude"):
     if backend == "cursor":
         # Cursor keeps no per-turn usage in its transcript; the ring stays empty.
         print(json.dumps({"used": 0, "model": ""})); return
+    if backend == "antigravity":
+        # agy's record has each model request's input and cached-input tokens,
+        # two numbers that add up (seen: a first request input 9246 / cached 0,
+        # the next one input 2653 / cached 7189); the last request is "now".
+        # It records no window size, so the answer carries none.
+        used, model = 0, ""
+        if agy is not None and _agy_in_dir(directory, session):
+            for o in reversed(agy.transcript_rows(session)):
+                if o.get("type") == "PLANNER_RESPONSE" and isinstance(o.get("input_tokens"), int):
+                    used = int(o.get("input_tokens") or 0) + int(o.get("cache_read_tokens") or 0)
+                    model = o.get("model") if isinstance(o.get("model"), str) else ""
+                    break
+        print(json.dumps({"used": used, "model": model})); return
     if backend == "codex":
         # Same cwd binding the codex transcript path has (audit #8): a thread id
         # alone must not read another project's numbers. The NEWEST file that has
@@ -1686,6 +1913,9 @@ def _codex_delete(directory, session, force):
 
 
 def cmd_delete(directory, session, force=False, backend="claude"):
+    if backend == "antigravity":
+        _agy_delete(directory, session, force)
+        return
     if backend == "cursor":
         _cursor_delete(directory, session, force)
         return
@@ -1834,7 +2064,7 @@ def _typed_user_line(o):
     if not isinstance(o, dict) or o.get("type") != "user":
         return False
     content = (o.get("message") or {}).get("content")
-    if o.get("parent_tool_use_id") or o.get("isSidechain"):
+    if o.get("parent_tool_use_id") or o.get("isSidechain") or _harness_wrote(o):
         return False
     if isinstance(content, list) and content and all(
             isinstance(b, dict) and b.get("type") == "tool_result" for b in content):

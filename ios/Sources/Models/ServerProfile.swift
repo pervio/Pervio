@@ -137,7 +137,7 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
         case id, name, host, port, username, projectDir, authKind
         case pinnedHostKey, permissionMode, model, effort, runMode, launcherDir, backend
         case codexModel, codexEffort, codexSandbox, codexReviewer, codexServiceTier
-        case cursorModel, provider
+        case cursorModel, antigravityModel, provider
         case route
     }
 
@@ -204,6 +204,9 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
     /// Cursor's own model namespace (auto, gpt-5.3-codex, claude-opus-5-thinking-high…).
     /// Empty = "auto", Cursor picks.
     var cursorModel: String = ""
+    /// Antigravity's own model ids (gemini-4-neon-high, claude-opus-5-5-low… —
+    /// `agy models`). Empty = Antigravity's own default.
+    var antigravityModel: String = ""
     /// A third-party provider by name (the Mac's roster, pervio-provider) for
     /// Claude or Codex. Empty = the engine's own account. Cursor ignores it.
     var provider: String = ""
@@ -388,6 +391,7 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
         case .claude: return model
         case .codex:  return codexModel
         case .cursor: return cursorModel
+        case .antigravity: return antigravityModel
         }
     }
 }
@@ -420,6 +424,7 @@ extension ServerProfile {
         if let v = try? c.decode(String.self, forKey: .codexReviewer) { codexReviewer = v }
         if let v = try? c.decode(String.self, forKey: .codexServiceTier) { codexServiceTier = v }
         if let v = try? c.decode(String.self, forKey: .cursorModel) { cursorModel = v }
+        if let v = try? c.decode(String.self, forKey: .antigravityModel) { antigravityModel = v }
         if let v = try? c.decode(String.self, forKey: .provider) { provider = v }
 
         // The route, or the single jump host it grew out of. A profile written

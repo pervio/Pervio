@@ -675,6 +675,182 @@ check("CUT3 the tool row is still there, and its result is the sub-agent's answe
       [u["name"] for u in cut_uses] == ["Task", "Task"] and cut_results[0]["content"] == "entries: 4" and "conversationSteps" not in json.dumps(cut_results),
       (cut_uses, cut_results))
 
+print("=== antigravity engine ===")
+# A fourth engine, the same way as the third: the shim `agy` prints events in the
+# shape a real agy 1.5.25 printed (2026-12-07), pervio-chat pipes them through
+# pervio-antigravity-stream, and what reaches the channel is Claude's shape. This
+# section holds pervio-chat's part — the launch and the plumbing; the translator
+# and the reader are held to the real recordings in test_antigravity.py.
+AGS = os.path.realpath(os.path.join(HERE, "..", "bin", "pervio-antigravity-stream"))
+home_ag = tempfile.mkdtemp(prefix="chat_ag_", dir="/tmp")
+argv_ag = os.path.join(home_ag, "argv.log")
+env_ag = env_for(home_ag, SHIM_ARGV_LOG=argv_ag, PERVIO_CHAT_PATH_ONLY="1")
+def _ag_argv():
+    try:
+        return [json.loads(l) for l in open(argv_ag) if l.strip()]
+    except OSError:
+        return []
+def _agy(perm, *extra, spec=None, env=None):
+    spec = spec or {"text": "antigravity says hi", "sid": "3c587aa5-f234-4b1e-9d04-3a1f8c2b9e41",
+                    "trace": [{"tool": "run_command", "params": {"CommandLine": "ls"},
+                               "out": "Command exited with code 0.\n\nCommand output:\na b\r\n"}, {"say": "mid"}]}
+    return subprocess.run([CHAT, "--text", "--backend", "antigravity", "--perm", perm, "--dir", home_ag,
+                           "--prompt-b64", b64("hi\nSHIM:" + json.dumps(spec))] + list(extra),
+                          env=env or env_ag, capture_output=True, text=True, timeout=60)
+def _blocks(objs, role, kind):
+    return [b for o in objs if isinstance(o, dict) and o.get("type") == role
+            for b in (o.get("message") or {}).get("content", []) if isinstance(b, dict) and b.get("type") == kind]
+p = _agy("plan")
+objs = parse_lines(p.stdout)[0]
+av = _ag_argv()[-1] if _ag_argv() else []
+check("AG1 an antigravity turn runs the shim and exits 0", p.returncode == 0, (p.returncode, p.stderr[-200:]))
+check("AG1a plan → `-p <prompt> --output-format stream-json --mode plan`, nothing that approves everything",
+      av[1] == "-p" and av[2].startswith("hi") and av[3:5] == ["--output-format", "stream-json"]
+      and av[av.index("--mode") + 1] == "plan" and "--dangerously-skip-permissions" not in av, av)
+check("AG2 the channel carries Claude's shape: init with the conversation's id as session_id, text deltas, a tool_use, its tool_result, a result",
+      any(o.get("type") == "system" and o.get("subtype") == "init" and o.get("session_id") == "3c587aa5-f234-4b1e-9d04-3a1f8c2b9e41" for o in objs)
+      and "".join((o.get("event") or {}).get("delta", {}).get("text", "") for o in objs if o.get("type") == "stream_event") == "mid\n\nantigravity says hi\n"
+      and any(b.get("name") == "Bash" and b.get("input", {}).get("command") == "ls" for b in _blocks(objs, "assistant", "tool_use"))
+      and any(b.get("content") == "a b\n" for b in _blocks(objs, "user", "tool_result"))
+      and any(o.get("type") == "result" and o.get("result") == "antigravity says hi" and o.get("is_error") is False
+              and o.get("session_id") == "3c587aa5-f234-4b1e-9d04-3a1f8c2b9e41" for o in objs), p.stdout[-600:])
+check("AG2a nothing in Antigravity's own vocabulary is left on the channel; the prompt's echo is dropped; a tool is said once and answered once",
+      not any("event" in o and "type" not in o for o in objs if isinstance(o, dict))
+      and len(_blocks(objs, "assistant", "tool_use")) == 1 and len(_blocks(objs, "user", "tool_result")) == 1, p.stdout[-400:])
+res = [o for o in objs if o.get("type") == "result"][0] if any(o.get("type") == "result" for o in objs) else {}
+check("AG2b the result's usage is in Claude's names (cache_read_tokens → cache_read_input_tokens)",
+      res.get("usage", {}).get("input_tokens") == 120 and res.get("usage", {}).get("output_tokens") == 30
+      and res.get("usage", {}).get("cache_read_input_tokens") == 40, res)
+# a real agy's duration_seconds counts from when the CONVERSATION was made (a resumed one said 588 s for a 28 s turn)
+p = _agy("default", spec={"text": "again", "since": 588.9})
+res = ([o for o in parse_lines(p.stdout)[0] if isinstance(o, dict) and o.get("type") == "result"] or [{}])[0]
+check("AG2c the turn's time is measured here, not taken from agy's count since the conversation began",
+      isinstance(res.get("duration_ms"), int) and 0 <= res["duration_ms"] < 60000, res)
+p = _agy("bypassPermissions", "--resume", "0f6f107f-c720-4c9a-8e12-7d4b1f9a2c08", "--model", "gemini-4-neon-low", "--effort", "high")
+av = _ag_argv()[-1]
+check("AG3 bypassPermissions → --dangerously-skip-permissions (no mode); --resume → --conversation; --model passes straight through",
+      p.returncode == 0 and "--dangerously-skip-permissions" in av and "--mode" not in av
+      and av[av.index("--conversation") + 1] == "0f6f107f-c720-4c9a-8e12-7d4b1f9a2c08"
+      and av[av.index("--model") + 1] == "gemini-4-neon-low", av)
+check("AG3a … and with a model named no --effort is passed: the effort is part of the id, and a real agy refuses the two together "
+      "(\"--model gemini-4-hydrogen-low conflicts with --effort=high\")", "--effort" not in av, av)
+p = _agy("default", "--effort", "high")
+av = _ag_argv()[-1]
+check("AG3b an effort with no model is passed (agy then takes its default family at that effort)",
+      av[av.index("--effort") + 1] == "high" and "--model" not in av, av)
+p = _agy("acceptEdits")
+av = _ag_argv()[-1]
+check("AG4 acceptEdits → --mode accept-edits; no model named → no --model (the person's own setting stands); no effort → none",
+      av[av.index("--mode") + 1] == "accept-edits" and "--model" not in av and "--effort" not in av
+      and "--dangerously-skip-permissions" not in av, av)
+p = _agy("default", "--effort", "ultracode")
+av = _ag_argv()[-1]
+check("AG4b default → no mode at all (Antigravity's own settings decide); an effort it does not have is not passed",
+      "--mode" not in av and "--dangerously-skip-permissions" not in av and "--effort" not in av, av)
+d_ag = os.path.join(home_ag, "notes dir"); os.makedirs(d_ag)
+p = _agy("default", "--extra-dir", d_ag, "--extra-dir", os.path.join(home_ag, "nope"))
+av = _ag_argv()[-1]
+adds = [av[i + 1] for i, a in enumerate(av) if a == "--add-dir"]
+check("AG5 every folder the person attached is part of the workspace (--add-dir); a non-directory is dropped with a note",
+      adds == [d_ag] and "not a directory, skipped" in p.stderr, (adds, p.stderr[-200:]))
+check("AG5a Pervio's uploads folder is NOT added: a real agy reads an attachment by its full path without it, and with it took "
+      "a bare file name to be in there (its workspace folders are listed sorted, ~/.pervio first)",
+      os.path.join(home_ag, ".pervio", "uploads") not in adds, adds)
+p = _agy("default", spec={"text": "quota exhausted", "is_error": True, "rc": 1})
+res = [o for o in parse_lines(p.stdout)[0] if isinstance(o, dict) and o.get("type") == "result"]
+check("AG6 a failing turn surfaces ONE is_error result with the agent's own words and a non-zero exit",
+      p.returncode != 0 and len(res) == 1 and res[0].get("is_error") is True and res[0].get("result") == "quota exhausted", (p.returncode, res))
+p = _agy("default", spec={"die": "Error: \u001b[31mauthentication required\u001b[0m", "rc": 1})
+res = [o for o in parse_lines(p.stdout)[0] if isinstance(o, dict) and o.get("type") == "result"]
+check("AG7 an agent that dies before answering (not signed in, keyring locked) leaves its reason on the channel as an error result, colour codes stripped",
+      p.returncode != 0 and len(res) == 1 and res[0].get("is_error") is True and res[0].get("result") == "Error: authentication required",
+      (p.returncode, p.stdout[-300:]))
+check("AG7b … and the reason still reaches stderr for a detached run's err file", "authentication required" in p.stderr, p.stderr[-200:])
+p = _agy("default", spec={"die": "", "rc": 0})
+res = [o for o in parse_lines(p.stdout)[0] if isinstance(o, dict) and o.get("type") == "result"]
+check("AG7c an agent that leaves with nothing at all — not even an exit code — is still an error on the channel and a non-zero exit",
+      p.returncode != 0 and len(res) == 1 and res[0].get("is_error") is True, (p.returncode, p.stdout[-200:]))
+p = _agy("default", spec={"text": "never said", "deny": {"action": "command", "display_name": "Bash"},
+                          "trace": [{"tool": "read_file", "params": {"Path": "/x/a.txt"}, "out": "3 lines, 20 bytes"}]})
+objs = parse_lines(p.stdout)[0]
+res = [o for o in objs if isinstance(o, dict) and o.get("type") == "result"]
+check("AG7d a tool agy refuses because nobody can be asked ends the turn: ONE error result that says what was refused and what to do — not an empty bubble",
+      len(res) == 1 and res[0].get("is_error") is True and "Bash (command)" in res[0].get("result", "")
+      and "no way to ask" in res[0].get("result", "") and "permissions.allow" in res[0].get("result", ""), (p.returncode, res))
+check("AG7e … the refused tool's row is closed as a failure, the one before it as it was",
+      [b.get("is_error", False) for b in _blocks(objs, "user", "tool_result")] == [False, True]
+      and [b.get("name") for b in _blocks(objs, "assistant", "tool_use")] == ["Read", "Bash"], objs)
+p = _agy("default", "--model", "x y", spec={"die": "flags provided but not defined: -model x y\nUsage of antigravity:\n  --add-dir   Add a directory\n  --yolo   …", "rc": 2})
+res = [o for o in parse_lines(p.stdout)[0] if isinstance(o, dict) and o.get("type") == "result"]
+check("AG7f a flag agy does not know: the reason is its FIRST line — what follows it is the whole usage text (seen: exit 2)",
+      p.returncode != 0 and len(res) == 1 and res[0].get("result") == "flags provided but not defined: -model x y", (p.returncode, res))
+p = subprocess.run([CHAT, "--text", "--backend", "antigravity", "--provider", "glm", "--dir", home_ag, "--prompt-b64", b64("hi")],
+                   env=env_ag, capture_output=True, text=True, timeout=30)
+check("AG8 antigravity + a provider is refused", p.returncode == 4 and "provider" in p.stderr, (p.returncode, p.stderr))
+p = subprocess.run([CHAT, "engines"], env=env_ag, capture_output=True, text=True, timeout=30)
+eng = json.loads(p.stdout) if p.returncode == 0 else {}
+check("AG9 `engines` says where agy is, beside the other three", str(eng.get("antigravity", "")).endswith("/agy")
+      and all(k in eng for k in ("claude", "codex", "cursor")), eng)
+env_none = dict(env_ag, PATH="/usr/bin:/bin")
+p = subprocess.run([CHAT, "--text", "--backend", "antigravity", "--dir", home_ag, "--prompt-b64", b64("hi")],
+                   env=env_none, capture_output=True, text=True, timeout=30)
+check("AG10 no agy on this computer: exit 4 and how to install it", p.returncode == 4 and "agy" in p.stderr and "install" in p.stderr, (p.returncode, p.stderr))
+# the translator alone, on what no real agy has printed: fields at the top level, a step of an unknown kind
+def _translate(lines):
+    q = subprocess.run([sys.executable, AGS], input="\n".join(json.dumps(l) for l in lines) + "\n", capture_output=True, text=True, timeout=30,
+                       env=dict(os.environ, PERVIO_AGY_HOME=os.path.join(home_ag, "no-store")))
+    return q.returncode, parse_lines(q.stdout)[0]
+rc_n, o_n = _translate([
+    {"event": "init", "conversation_id": "c1", "init": {"cwd": "/x", "permission_mode": "request-review"}},
+    {"event": "step_update", "conversation_id": "c1", "step_index": 1, "state": "ACTIVE", "step_type": "tool",
+     "tool_info": {"name": "write_file", "parameters": {"Path": "/x/a.txt"}}},
+    {"event": "step_update", "conversation_id": "c1", "step_index": 1, "state": "ERROR", "step_type": "tool",
+     "tool_info": {"name": "write_file", "parameters": {"Path": "/x/a.txt"}, "error": {"type": "TOOL_ERROR", "message": "needs approval"}}},
+    {"event": "step_update", "conversation_id": "c1", "step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "ha"},
+    {"event": "step_update", "conversation_id": "c1", "step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "haha"},
+    {"event": "step_update", "conversation_id": "c1", "step_index": 3, "state": "ACTIVE", "step_type": "something_new"},
+    {"event": "result", "conversation_id": "c1", "status": "SUCCESS", "response": "hahaha"},
+])
+tu = _blocks(o_n, "assistant", "tool_use"); tr = _blocks(o_n, "user", "tool_result")
+check("AGT1 fields at the top level are read like fields under the event's name: a tool, its failure (state ERROR — it never reaches DONE), the result",
+      rc_n == 0 and len(tu) == 1 and tu[0].get("name") == "Write" and tu[0].get("input", {}).get("file_path") == "/x/a.txt"
+      and len(tr) == 1 and tr[0].get("is_error") is True and "needs approval" in str(tr[0].get("content"))
+      and any(o.get("type") == "result" and o.get("result") == "hahaha" and o.get("session_id") == "c1" for o in o_n), o_n)
+check("AGT2 text_delta is a delta, whatever it begins with: a piece that starts with all that was said before is still passed whole",
+      "".join((o.get("event") or {}).get("delta", {}).get("text", "") for o in o_n if o.get("type") == "stream_event") == "hahaha", o_n)
+check("AGT3 a step of a kind not known here passes through untouched instead of vanishing",
+      any(o.get("event") == "step_update" and o.get("step_type") == "something_new" for o in o_n), o_n)
+# the one line a real agy 1.5.25 prints when the computer is not signed in (copied from it, 2026-12-07)
+rc_a, o_a = _translate([{"event": "result", "result": {"conversation_id": "", "status": "ERROR", "response": "",
+    "error": "authentication failed or timed out", "duration_seconds": 0, "num_turns": 0,
+    "usage": {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 0},
+    "finished_reason": "error"}}])
+check("AGT5 a computer that is not signed in: an error result that says so and what to do, with agy's own words kept",
+      rc_a == 0 and len(o_a) == 1 and o_a[0].get("is_error") is True and "not signed in" in o_a[0].get("result", "")
+      and "run `agy`" in o_a[0].get("result", "").lower() and "authentication failed or timed out" in o_a[0].get("result", ""), o_a)
+# a sign-in made at the computer's own screen went to its keychain and a turn started over SSH did not find it
+# (this computer, 2026-12-07): the words have to send the person to sign in where the turn will look
+check("AGT5b … and it says WHERE to sign in: the Pervio app's terminal or another SSH session, not the computer's own screen",
+      "terminal in the pervio app" in o_a[0].get("result", "").lower() and "ssh session" in o_a[0].get("result", "").lower()
+      and "keychain" in o_a[0].get("result", "").lower(), o_a)
+rc_e, o_e = _translate([{"event": "init", "conversation_id": "c2", "init": {}}])
+check("AGT4 a stream that ends without a result is exit 3 (pervio-chat then says why)", rc_e == 3, rc_e)
+# a detached run: one turn per process (no stream of messages to feed it), its conversation id learnt from the translated init
+p = subprocess.run([sys.executable, RUN, "start", "--dir", home_ag, "--backend", "antigravity", "--perm", "plan",
+                    "--prompt-b64", b64("hi\nSHIM:" + json.dumps({"text": "run ok", "sid": "7d4b1f9a-c720-4c9a-8e12-0f6f107f2c08"}))],
+                   env=env_ag, capture_output=True, text=True, timeout=60)
+rid = json.loads(p.stdout).get("runId") if p.returncode == 0 else ""
+st = {}
+for _ in range(40):
+    q = subprocess.run([sys.executable, RUN, "status", "--run", rid], env=env_ag, capture_output=True, text=True, timeout=20)
+    st = json.loads(q.stdout) if q.returncode == 0 else {}
+    if st.get("state") in ("done", "failed"):
+        break
+    time.sleep(0.25)
+check("AG11 pervio-run drives an antigravity turn and learns its conversation id from the stream",
+      st.get("state") == "done" and st.get("sessionId") == "7d4b1f9a-c720-4c9a-8e12-0f6f107f2c08" and st.get("backend") == "antigravity", st)
+shutil.rmtree(home_ag, ignore_errors=True)
+
 print("=== CX models: the menu comes from ~/.codex/models_cache.json ===")
 os.makedirs(os.path.join(home_cu, ".codex"), exist_ok=True)
 with open(os.path.join(home_cu, ".codex", "models_cache.json"), "w") as f:

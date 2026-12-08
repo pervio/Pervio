@@ -74,7 +74,7 @@ final class ViewSnapshotTests: XCTestCase {
                                          agentType: "general-purpose", tokens: 4_100, toolUses: 2),
                 ]
                 let view = VStack(alignment: .leading, spacing: 14) {
-                    BackgroundTaskBar(tasks: running)
+                    BackgroundTaskBar(tasks: running, clockText: BackgroundClock.elapsed(since: now.addingTimeInterval(-340), now: now))
                     BackgroundTaskCard(done: ended)
                     // In the sheet the rows sit in a ScrollView, which offers them all
                     // the height they ask for; a fixed canvas squeezes a wrapping

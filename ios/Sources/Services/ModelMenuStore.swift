@@ -31,6 +31,9 @@ final class ModelMenuStore: ObservableObject {
         struct FastTier: Decodable { let id: String; let name: String?; let description: String? }
         struct Chat: Decodable {
             let claude: [Entry]?; let codex: [Entry]?; let cursor: [Entry]?; let recommended: String?
+            /// The account's own list from `agy models`; [] when the computer has
+            /// no Antigravity or it is not signed in (2026-12-07).
+            let antigravity: [Entry]?
             /// Claude's effort levels as `claude --help` lists them; codex's
             /// config.toml speed tier and model (2026-10-19).
             let claudeEfforts: [String]?; let codexServiceTier: String?; let codexDefaultModel: String?
@@ -44,6 +47,9 @@ final class ModelMenuStore: ObservableObject {
     /// Cursor's menu is the account's own (`agent models`, cut to one entry per
     /// family on the Mac); "" = auto, Cursor picks.
     @Published private(set) var cursor: [ModelOption]
+    /// Antigravity's menu is the account's own too (`agy models`); "" = its
+    /// own default. With none listed, the default is all there is to pick.
+    @Published private(set) var antigravity: [ModelOption]
     @Published private(set) var tiers: [WorkflowModelTier]
     @Published private(set) var recommended: String
     /// Claude's levels, from the CLI's own help on the Mac (2026-10-19).
@@ -61,6 +67,7 @@ final class ModelMenuStore: ObservableObject {
         claude = ModelOption.builtinPresets
         codex = CodexModelOption.builtinPresets
         cursor = ModelOption.builtinCursorPresets
+        antigravity = ModelOption.builtinAntigravityPresets
         tiers = WorkflowModelTier.builtinPresets
         recommended = ModelOption.recommended
         claudeEfforts = EffortOption.all
@@ -99,6 +106,14 @@ final class ModelMenuStore: ObservableObject {
         if let cu = p.chat?.cursor, !cu.isEmpty {
             cursor = [ModelOption(value: "", label: "Cursor auto (empty)")]
                 + cu.filter { $0.id != "auto" }.map { ModelOption(value: $0.id, label: Self.label($0)) }
+            touched = true
+        }
+        if let ag = p.chat?.antigravity {
+            // An empty list is an answer too (not signed in, or no agy on this
+            // computer): the menu goes back to the default alone, it does not
+            // keep another computer's models.
+            antigravity = ModelOption.builtinAntigravityPresets
+                + ag.filter { !$0.id.isEmpty }.map { ModelOption(value: $0.id, label: Self.label($0)) }
             touched = true
         }
         if let t = p.tiers, !t.isEmpty {

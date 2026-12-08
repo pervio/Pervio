@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Committed test shim for the Antigravity CLI, `agy`. pervio-chat runs it as
+`agy -p <prompt> --output-format stream-json [--mode plan|accept-edits |
+--dangerously-skip-permissions] [--conversation <id>] [--model m] [--effort e]
+[--add-dir d]…`; a `SHIM:{json}` line in the prompt drives behavior (the same
+protocol as the other shims). Emits events in the shape a real agy 1.5.25
+printed (2026-12-07; the recordings are in ../antigravity/): init, step_update
+with its fields under "step_update" (user_input, tool ACTIVE then DONE or
+ERROR, agent_response with text_delta as a delta and a last "\n"), result
+with its fields under "result".
+
+With no SHIM line the answer is "PERVIO_ECHO <the prompt's last line> (the
+Antigravity stand-in)" — the other stand-ins echo too, and a test has to be
+able to tell WHICH one answered.
+
+SHIM keys: text, sid, trace ([{tool, params, out, error} | {say}]), is_error,
+status, rc, die (words for stderr, then exit rc with nothing on stdout),
+deny ({"action", "display_name", "tool", "params"}: after the trace a tool is
+refused the way a headless agy refuses — the step ends in ERROR, the turn ends
+there with an empty response and denied_actions, exit 0, a line on stderr),
+flat (fields at the top level instead of under the event's name — no agy seen
+does this; the translator reads both), since (what result.duration_seconds
+says: a real agy counts from when the conversation was made)."""
+import json
+import os
+import sys
+
+if os.environ.get("SHIM_ARGV_LOG"):
+    try:
+        with open(os.environ["SHIM_ARGV_LOG"], "a") as _f:
+            _f.write(json.dumps(sys.argv) + "\n")
+    except OSError:
+        pass
+
+args = sys.argv[1:]
+if args[:1] == ["--version"]:
+    print("1.5.25")
+    sys.exit(0)
+
+
+def val(flag, default=""):
+    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else default
+
+
+prompt = val("-p")
+spec = {}
+for line in prompt.splitlines():
+    if line.startswith("SHIM:"):
+        try:
+            spec = json.loads(line[5:])
+        except ValueError:
+            spec = {}
+if "die" in spec:
+    if spec["die"]:
+        sys.stderr.write(str(spec["die"]) + "\n")
+    sys.exit(int(spec.get("rc", 1)))
+
+sid = val("--conversation") or spec.get("sid") or "0f6f107f-c720-4c9a-8e12-7d4b1f9a2c08"
+flat = bool(spec.get("flat"))
+mode = "always-proceed" if "--dangerously-skip-permissions" in args else "request-review"
+
+
+def out(o):
+    sys.stdout.write(json.dumps(o, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def step(fields):
+    fields = dict({"conversation_id": sid}, **fields)
+    if flat:
+        out(dict({"event": "step_update"}, **fields))
+    else:
+        out({"event": "step_update", "step_update": fields})
+
+
+init = {"event": "init", "conversation_id": sid,
+        "init": {"cwd": os.getcwd(), "tools": ["run_command", "view_file", "write_to_file"], "permission_mode": mode}}
+if val("--model"):
+    init["init"] = dict({"model": val("--model")}, **init["init"])     # a real agy names the model only when one was asked for
+out(init)
+n = 0
+step({"step_index": n, "state": "DONE", "step_type": "user_input"})
+for t in spec.get("trace") or []:
+    n += 1
+    if "say" in t:
+        step({"step_index": n, "state": "ACTIVE", "step_type": "agent_response", "text_delta": t["say"]})
+        step({"step_index": n, "state": "DONE", "step_type": "agent_response", "text_delta": "\n", "duration_seconds": 0.5})
+        continue
+    info = {"name": t.get("tool", "run_command"), "parameters": t.get("params") or {}}
+    step({"step_index": n, "state": "ACTIVE", "step_type": "tool", "tool_name": info["name"], "tool_info": info})
+    done = dict(info)
+    if t.get("error"):
+        done["error"] = {"type": "TOOL_ERROR", "message": t["error"]}
+    elif "out" in t:
+        done["output"] = t["out"]
+    step({"step_index": n, "state": "ERROR" if t.get("error") else "DONE", "step_type": "tool", "tool_name": info["name"],
+          "tool_info": done, "duration_seconds": 0.2})
+usage = {"input_tokens": 120, "output_tokens": 30, "thinking_tokens": 5, "cache_read_tokens": 40, "total_tokens": 195}
+since = float(spec.get("since", 1.25))
+deny = spec.get("deny")
+if isinstance(deny, dict):
+    n += 1
+    info = {"name": deny.get("tool", "run_command"), "parameters": deny.get("params") or {"CommandLine": "curl -sI https://example.com"}}
+    step({"step_index": n, "state": "ACTIVE", "step_type": "tool", "tool_name": info["name"], "tool_info": info})
+    info = dict(info, error={"type": "TOOL_ERROR", "message": "permission check failed for unsandboxed: user denied permission to run command"})
+    step({"step_index": n, "state": "ERROR", "step_type": "tool", "tool_name": info["name"], "tool_info": info, "duration_seconds": 0.1})
+    res = {"conversation_id": sid, "status": "SUCCESS", "response": "", "duration_seconds": since, "num_turns": 1, "usage": usage,
+           "denied_actions": [{"action": deny.get("action", "command"), "display_name": deny.get("display_name", "Bash")}]}
+    out(dict({"event": "result"}, **res) if flat else {"event": "result", "result": res})
+    sys.stderr.write('jetski: no output produced — a tool required the "%s" permission that headless mode cannot prompt for, '
+                     'so it was auto-denied.\n' % deny.get("action", "command"))
+    sys.exit(0)
+n += 1
+# With nothing scripted the answer echoes the last line of what was asked — a
+# round trip through the real app can then be told from "some bubble appeared".
+asked = [l for l in prompt.splitlines() if l.strip() and not l.startswith("SHIM:")]
+text = str(spec.get("text") or ("PERVIO_ECHO " + asked[-1].strip() + " (the Antigravity stand-in)" if asked else "ok"))
+half = max(1, len(text) // 2)
+step({"step_index": n, "state": "ACTIVE", "step_type": "agent_response", "text_delta": text[:half]})
+if text[half:]:
+    step({"step_index": n, "state": "ACTIVE", "step_type": "agent_response", "text_delta": text[half:]})
+step({"step_index": n, "state": "DONE", "step_type": "agent_response", "text_delta": "\n", "duration_seconds": 0.7, "usage": usage})
+failed = bool(spec.get("is_error"))
+said = "".join(t["say"] + "\n" for t in spec.get("trace") or [] if "say" in t) + text + "\n"
+res = {"conversation_id": sid, "status": spec.get("status") or ("ERROR" if failed else "SUCCESS"),
+       "response": "" if failed else said, "duration_seconds": since, "num_turns": 1, "usage": usage}
+if failed:
+    res["error"] = text
+    res["finished_reason"] = "error"
+out(dict({"event": "result"}, **res) if flat else {"event": "result", "result": res})
+sys.exit(int(spec.get("rc", 1 if failed else 0)))

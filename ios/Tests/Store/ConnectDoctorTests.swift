@@ -25,12 +25,13 @@ final class ConnectDoctorTests: XCTestCase {
     }
 
     private func kv(_ claude: String, creds: String, python: String,
-                    scripts: String = "yes", codex: String = "", cursor: String = "") -> String {
+                    scripts: String = "yes", codex: String = "", cursor: String = "", antigravity: String = "") -> String {
         """
         CLAUDE=\(claude)
         CREDS=\(creds)
         CODEX=\(codex)
         CURSOR=\(cursor)
+        ANTIGRAVITY=\(antigravity)
         PYTHON=\(python)
         SCRIPTS=\(scripts)
         """
@@ -39,13 +40,30 @@ final class ConnectDoctorTests: XCTestCase {
     func testHealthyMachinePassesEverything() {
         let checks = ConnectDoctor.judge(probeOutput:
             kv("/opt/homebrew/bin/claude", creds: "yes", python: "/usr/bin/python3",
-               codex: "/opt/homebrew/bin/codex", cursor: "/Users/me/.local/bin/agent"))
-        XCTAssertEqual(checks.map(\.id), ["claude", "creds", "codex", "cursor", "python"])
+               codex: "/opt/homebrew/bin/codex", cursor: "/Users/me/.local/bin/agent", antigravity: "/opt/homebrew/bin/agy"))
+        XCTAssertEqual(checks.map(\.id), ["claude", "creds", "codex", "cursor", "antigravity", "python"])
         XCTAssertTrue(checks.allSatisfy { $0.verdict == .pass })
         // The pass detail for an agent is the PATH — evidence, not applause.
         XCTAssertEqual(checks[0].detail, "/opt/homebrew/bin/claude")
         XCTAssertEqual(checks[2].detail, "/opt/homebrew/bin/codex")
         XCTAssertEqual(checks[3].detail, "/Users/me/.local/bin/agent")
+        XCTAssertEqual(checks[4].detail, "/opt/homebrew/bin/agy")
+    }
+
+    /// The fourth agent (2026-12-07): a computer with Antigravity alone is not
+    /// a faulty one, and with none at all its row says how to install it too.
+    func testAntigravityAloneIsNotAFault() {
+        let checks = ConnectDoctor.judge(probeOutput:
+            kv("", creds: "no", python: "/usr/bin/python3", antigravity: "/opt/homebrew/bin/agy"))
+        XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "antigravity", "python"])
+        XCTAssertFalse(checks.contains { $0.verdict == .fail }, "\(checks.map { "\($0.id) \($0.verdict)" })")
+        XCTAssertEqual(checks[3].verdict, .pass)
+        XCTAssertEqual(checks[3].detail, "/opt/homebrew/bin/agy")
+        let none = ConnectDoctor.judge(probeOutput: kv("", creds: "no", python: "/usr/bin/python3"))
+        let row = none.first { $0.id == "antigravity" }
+        XCTAssertEqual(row?.verdict, .fail)
+        XCTAssertTrue((row?.detail ?? "").components(separatedBy: "\n").contains("brew install --cask antigravity-cli"), row?.detail ?? "")
+        XCTAssertTrue(ConnectDoctor.probeCommand.contains("echo \"ANTIGRAVITY=$(find_cli agy)\""))
     }
 
     /// A computer with Codex alone read a red
@@ -55,7 +73,7 @@ final class ConnectDoctorTests: XCTestCase {
     func testCodexAloneIsNotAFault() {
         let checks = ConnectDoctor.judge(probeOutput:
             kv("", creds: "yes", python: "/usr/bin/python3", codex: "/Users/me/.local/bin/codex"))
-        XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "python"], "no login row for a Claude that is not there")
+        XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "antigravity", "python"], "no login row for a Claude that is not there")
         XCTAssertFalse(checks.contains { $0.verdict == .fail }, "\(checks.map { "\($0.id) \($0.verdict)" })")
         XCTAssertEqual(checks[0].verdict, .note)
         XCTAssertEqual(checks[0].detail, L.doctorAgentAbsent())
@@ -67,8 +85,8 @@ final class ConnectDoctorTests: XCTestCase {
     /// first one that any one of the three will do.
     func testNoAgentAtAllIsRedWithHowToInstallEach() {
         let checks = ConnectDoctor.judge(probeOutput: kv("", creds: "no", python: "/usr/bin/python3"))
-        XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "python"])
-        XCTAssertEqual(checks.prefix(3).map(\.verdict), [.fail, .fail, .fail])
+        XCTAssertEqual(checks.map(\.id), ["claude", "codex", "cursor", "antigravity", "python"])
+        XCTAssertEqual(checks.prefix(4).map(\.verdict), [.fail, .fail, .fail, .fail])
         XCTAssertTrue(checks[0].detail.contains("至少要装一个"), checks[0].detail)
         // Each install command is a line of its own: nothing before or after it to be copied along with it.
         func lines(_ c: ConnectDoctor.Check) -> [String] { c.detail.components(separatedBy: "\n") }
@@ -110,7 +128,7 @@ final class ConnectDoctorTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ConnectDoctorCases", withExtension: "json"))
         let doc = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let cases = try XCTUnwrap(doc["cases"] as? [[String: Any]])
-        XCTAssertGreaterThanOrEqual(cases.count, 13)
+        XCTAssertGreaterThanOrEqual(cases.count, 16)
         func word(_ v: ConnectDoctor.Verdict) -> String {
             switch v { case .pass: return "pass"; case .fail: return "fail"; case .skipped: return "skipped"; case .note: return "note" }
         }
@@ -130,15 +148,15 @@ final class ConnectDoctorTests: XCTestCase {
         refused.connectError = SSHService.ConnectionError(message: "Connection refused")
         let a = ConnectDoctor(ssh: refused)
         await a.run(profile: ServerProfile(), secret: "")
-        XCTAssertEqual(a.checks.map(\.id), ["ssh", "claude", "codex", "cursor", "python"])
-        XCTAssertEqual(a.checks.map(\.verdict), [.fail, .skipped, .skipped, .skipped, .skipped])
+        XCTAssertEqual(a.checks.map(\.id), ["ssh", "claude", "codex", "cursor", "antigravity", "python"])
+        XCTAssertEqual(a.checks.map(\.verdict), [.fail, .skipped, .skipped, .skipped, .skipped, .skipped])
 
         let codexOnly = FakeSSH()
         codexOnly.script("PERVIO_PROBE", "CLAUDE=\nCREDS=no\nCODEX=/Users/me/.local/bin/codex\nCURSOR=\nPYTHON=/usr/bin/python3\nSCRIPTS=yes\n")
         let b = ConnectDoctor(ssh: codexOnly)
         await b.run(profile: ServerProfile(), secret: "")
-        XCTAssertEqual(b.checks.map(\.id), ["ssh", "claude", "codex", "cursor", "python"])
-        XCTAssertEqual(b.checks.map(\.verdict), [.pass, .note, .pass, .note, .pass])
+        XCTAssertEqual(b.checks.map(\.id), ["ssh", "claude", "codex", "cursor", "antigravity", "python"])
+        XCTAssertEqual(b.checks.map(\.verdict), [.pass, .note, .pass, .note, .note, .pass])
     }
 
     /// Codex and Cursor are looked for by the names the launcher starts them
@@ -224,7 +242,7 @@ final class ConnectDoctorTests: XCTestCase {
         // The probe must run on a VIRGIN Mac: no helper scripts, no bashisms
         // beyond command -v, and every key the judge reads must be emitted.
         let cmd = ConnectDoctor.probeCommand
-        for key in ["CLAUDE=", "CREDS=", "CODEX=", "CURSOR=", "PYTHON=", "SCRIPTS="] {
+        for key in ["CLAUDE=", "CREDS=", "CODEX=", "CURSOR=", "ANTIGRAVITY=", "PYTHON=", "SCRIPTS="] {
             XCTAssertTrue(cmd.contains(key), key)
         }
         XCTAssertFalse(cmd.contains(".pervio/bin/pervio-"), "must not depend on paved scripts")

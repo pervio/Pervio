@@ -249,8 +249,8 @@ final class LivingRunTests: XCTestCase {
     /// Code, another phone) reads as the takeover hint, not a raw thread id.
     func testCodexHeldElsewhereReadsAsTheTakeoverHint() {
         let raw = "codex could not resume the thread: thread 01a1c591-84b6-7430-85f7-af09dfa94ce8 already has an active writer"
-        XCTAssertEqual(ChatStore.failureHint(raw), L.takeoverHint())
-        XCTAssertNil(ChatStore.failureHint("codex refused the turn: something else"))
+        XCTAssertEqual(ChatStore.failureHint(raw, backend: .codex), L.takeoverHint())
+        XCTAssertNil(ChatStore.failureHint("codex refused the turn: something else", backend: .codex))
     }
 
     func testDeleteNamesTheConversationsAgentOnTheWire() {

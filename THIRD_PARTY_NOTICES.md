@@ -27,7 +27,7 @@ It is used only to draw the in-app terminal.
 ### Engine and vendor marks
 
 The marks that identify an engine or a model vendor in the app
-(`ios/Sources/Assets.xcassets/claude-code`, `codex`, `cursor`, `vendor-*`) are
+(`ios/Sources/Assets.xcassets/claude-code`, `codex`, `cursor`, `antigravity`, `vendor-*`) are
 drawn from **lobe-icons** (<https://github.com/lobehub/lobe-icons>, MIT —
 [licenses/lobe-icons.txt](licenses/lobe-icons.txt)) — see
 `ios/Sources/Assets.xcassets/VENDOR-LOGOS.md` for which file is which. The three
@@ -101,6 +101,7 @@ anyone who distributes a build has to ship their license texts with it.
 ## Not bundled
 
 Pervio drives command-line agents that you install and sign in to yourself —
-Claude Code, Codex, Cursor — and never redistributes them. Your use of each is
-under your own agreement with its vendor. "Claude" and "Claude Code" are
-trademarks of Anthropic; "Codex" of OpenAI; "Cursor" of Anysphere.
+Claude Code, Codex, Cursor, Antigravity — and never redistributes them. Your use
+of each is under your own agreement with its vendor. "Claude" and "Claude Code"
+are trademarks of Anthropic; "Codex" of OpenAI; "Cursor" of Anysphere;
+"Antigravity" and "Gemini" of Google.

@@ -88,6 +88,9 @@ struct EngineProbe: Codable, Equatable {
     var claude: String = ""
     var codex: String = ""
     var cursor: String = ""
+    /// Where `agy` (Google's Antigravity CLI) is; "" on a computer without it,
+    /// and from a computer whose scripts are older than 2026-12-07.
+    var antigravity: String = ""
     var tmux: String = ""
     var providers: [ProviderInfo] = []
     var presets: [ProviderPreset] = []
@@ -104,13 +107,14 @@ struct EngineProbe: Codable, Equatable {
 
     init(claude: String = "", codex: String = "", cursor: String = "", tmux: String = "",
          providers: [ProviderInfo] = [], presets: [ProviderPreset] = [], probeError: String? = nil,
-         cursorKey: Bool = false, cursorLogin: Bool = false) {
+         cursorKey: Bool = false, cursorLogin: Bool = false, antigravity: String = "") {
         self.claude = claude; self.codex = codex; self.cursor = cursor; self.tmux = tmux
+        self.antigravity = antigravity
         self.providers = providers; self.presets = presets; self.probeError = probeError
         self.cursorKey = cursorKey; self.cursorLogin = cursorLogin
     }
 
-    private enum CodingKeys: String, CodingKey { case claude, codex, cursor, tmux, providers, presets, probeError, cursorKey, cursorLogin }
+    private enum CodingKeys: String, CodingKey { case claude, codex, cursor, antigravity, tmux, providers, presets, probeError, cursorKey, cursorLogin }
 
     /// Field-tolerant: a record cached by an older build (no cursor, no
     /// providers) still decodes; a key the Mac did not send is just empty.
@@ -119,6 +123,7 @@ struct EngineProbe: Codable, Equatable {
         claude = (try? c.decode(String.self, forKey: .claude)) ?? ""
         codex = (try? c.decode(String.self, forKey: .codex)) ?? ""
         cursor = (try? c.decode(String.self, forKey: .cursor)) ?? ""
+        antigravity = (try? c.decode(String.self, forKey: .antigravity)) ?? ""
         tmux = (try? c.decode(String.self, forKey: .tmux)) ?? ""
         providers = (try? c.decode([ProviderInfo].self, forKey: .providers)) ?? []
         presets = (try? c.decode([ProviderPreset].self, forKey: .presets)) ?? []
@@ -133,6 +138,7 @@ struct EngineProbe: Codable, Equatable {
         case .claude: return !claude.isEmpty
         case .codex:  return !codex.isEmpty
         case .cursor: return !cursor.isEmpty
+        case .antigravity: return !antigravity.isEmpty
         }
     }
     var hasTmux: Bool { !tmux.isEmpty }
@@ -168,8 +174,11 @@ struct EngineProbe: Codable, Equatable {
     }
 
     /// The server row's one-line inventory: "claude ✓ · codex ✗ · cursor ✗ · tmux ✓".
+    /// Antigravity is named only where it is installed: the row is one line of
+    /// small type, and a fourth "✗" on nearly every computer would push the
+    /// end of it off the screen.
     var caption: String {
-        (AgentBackend.allCases.map { "\($0.rawValue) \(has($0) ? "✓" : "✗")" }
+        (AgentBackend.allCases.filter { $0 != .antigravity || has($0) }.map { "\($0.rawValue) \(has($0) ? "✓" : "✗")" }
             + ["tmux \(hasTmux ? "✓" : "✗")"]).joined(separator: " · ")
     }
 }

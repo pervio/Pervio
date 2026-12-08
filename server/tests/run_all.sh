@@ -76,6 +76,7 @@ SUITES=(
   "test_upload.py"
   "test_approve.py"
   "test_chat.py"
+  "test_antigravity.py"       # the Antigravity engine, held to recordings of a real agy: live channel, history, menu
   "test_provider.py"           # pervio-provider: vendor keys, Cursor key / file-store login, menu cut
   "test_dispatch.py"
   "test_fanout.py"

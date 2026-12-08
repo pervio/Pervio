@@ -529,10 +529,11 @@ struct ChatView: View {
                         Text(ap.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     } else if let pl = providerLabel {
                         Text("· " + pl).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    } else if store.profile.backend == .cursor,
-                              let v = CursorModelVendor.of(store.modelName.isEmpty ? store.profile.cursorModel : store.modelName) {
+                    } else if !store.profile.backend.asksThePhone,
+                              let v = CursorModelVendor.of(store.modelName.isEmpty ? store.profile.activeModel : store.modelName) {
                         // Cursor runs many vendors' models under one roof: the
                         // mark follows the pick (the person's ask, 2026-10-18).
+                        // Antigravity does too (gemini-*, claude-*).
                         VendorMark(preset: v.preset, label: v.label, size: 14)
                     }
                     Image(systemName: "chevron.down")
@@ -868,7 +869,7 @@ struct ChatView: View {
                         // verb addresses messages by uuid; see refreshUserUuids).
                         MessageRow(message: msg, onTapTool: openTool,
                                    onRestate: msg.role == .user && msg.serverUuid != nil
-                                       && store.profile.backend != .cursor
+                                       && store.profile.backend.canFork
                                        ? restate(from:) : nil,
                                    onBranch: (msg.role == .user || msg.role == .assistant)
                                        && store.isTurnEnd(msg)
@@ -2027,27 +2028,112 @@ struct BackgroundTaskCard: View {
 struct BackgroundTaskBar: View {
     let tasks: [BackgroundTask]
     var open: () -> Void = {}
+    /// Snapshot seam (additive, default-off): the clock as fixed words. `ImageRenderer` cannot draw a UIKit view
+    /// (it paints a yellow placeholder), and a live clock would pin a different picture every second anyway.
+    var clockText: String? = nil
 
+    /// The words are fixed; the clock beside them is a UIKit label that changes its own text (ElapsedClock) —
+    /// nothing SwiftUI lays out changes from one second to the next. This line sits in the page's bottom inset
+    /// beside the composer, and any text in there that changes makes the inset, and with it the page above, be
+    /// laid out again. It used to be one Text re-made every second by a TimelineView. Measured 2026-12-06 on a
+    /// turn that only waits (five seconds, nothing arriving, 200 tool rows in the turn): 29 ms of main thread
+    /// without this line, 804 ms with it, the composer re-measured 21 times a second; the system's own timer
+    /// text (`Text(_:style: .timer)`) was no cure — 507 ms; with words that do not change, 37 ms. On a phone, in a
+    /// turn of many hundreds of rows, the page froze until the background command was stopped, which removed
+    /// the line. (ComposerTypingProbeTests.testWhatAWaitingTurnCostsWithAndWithoutABackgroundCommand.)
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Button(action: open) {
-                HStack(spacing: 8) {
-                    BreathingDot(date: ctx.date)
-                    Text(L.bgBar(BackgroundCount(tasks.map(\.kind)),
-                                 BackgroundClock.elapsed(since: tasks.map(\.startedAt).min() ?? ctx.date, now: ctx.date)))
+        Button(action: open) {
+            HStack(spacing: 8) {
+                BreathingDot(date: .distantPast)
+                HStack(spacing: 0) {
+                    Text(L.bgCount(BackgroundCount(tasks.map(\.kind))) + " · ")
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.85)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    if let fixed = clockText {
+                        Text(fixed).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    } else {
+                        ElapsedClock(since: tasks.map(\.startedAt).min() ?? Date())
+                    }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.surface)
-                .contentShape(Rectangle())
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("background-bar")
-            .accessibilityHint(L.bgOpenList())
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("background-bar")
+        .accessibilityHint(L.bgOpenList())
+    }
+}
+
+/// "10:35", counting, as a UIKit label that sets its own text once a second: SwiftUI is told its size once and
+/// hears of it again only when the clock gains a digit (9:59 → 10:00, 59:59 → 1:00:00). See BackgroundTaskBar.
+struct ElapsedClock: UIViewRepresentable {
+    let since: Date
+
+    func makeUIView(context: Context) -> ElapsedClockLabel {
+        let v = ElapsedClockLabel()
+        v.since = since
+        return v
+    }
+    func updateUIView(_ v: ElapsedClockLabel, context: Context) {
+        if v.since != since { v.since = since }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ElapsedClockLabel, context: Context) -> CGSize? {
+        uiView.roomForItsDigits
+    }
+}
+
+final class ElapsedClockLabel: UILabel {
+    var since = Date() { didSet { tick() } }
+    private var timer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let size = UIFont.preferredFont(forTextStyle: .caption1).pointSize
+        font = .monospacedDigitSystemFont(ofSize: size, weight: .regular)
+        textColor = .secondaryLabel
+        isAccessibilityElement = false          // the line's own label says what runs; a clock read out every second helps nobody
+        tick()
+    }
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    /// Room for the clock at its present number of digits, whichever digits they are.
+    var roomForItsDigits: CGSize {
+        let widest = String((text ?? "0:00").map { $0.isNumber ? "0" : $0 })
+        let s = (widest as NSString).size(withAttributes: [.font: font as Any])
+        return CGSize(width: ceil(s.width) + 1, height: ceil(s.height))
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        timer?.invalidate(); timer = nil
+        guard window != nil else { return }
+        tick()
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)   // …while a finger scrolls the page too
+        timer = t
+    }
+
+    /// A label tells whoever lays it out that its size may have changed every time its text is set — which is
+    /// the once-a-second page layout this label exists to avoid (measured: with the announcement left in, the
+    /// composer was still re-measured seven times a second). Said only when the clock has gained a digit.
+    private var gainedADigit = false
+    override func invalidateIntrinsicContentSize() {
+        if gainedADigit { super.invalidateIntrinsicContentSize() }
+    }
+
+    private func tick() {
+        let now = BackgroundClock.elapsed(since: since)
+        let grew = now.count != (text ?? "").count
+        text = now
+        if grew {
+            gainedADigit = true
+            invalidateIntrinsicContentSize()
+            gainedADigit = false
         }
     }
 }

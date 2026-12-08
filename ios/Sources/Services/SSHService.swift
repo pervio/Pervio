@@ -908,8 +908,8 @@ final class SSHService {
         // Per-tool Allow/Deny bridge: Claude and Codex (app-server, 2026-10-18).
         // Harmless to always pass — the server ignores it unless the turn is an
         // ask tier LIVE chat (acceptEdits/bypass/full access never prompt; Run
-        // mode has no live channel). Cursor has no approval channel.
-        if profile.backend != .cursor, let sid = approveSid, !sid.isEmpty {
+        // mode has no live channel). Cursor and Antigravity have no approval channel.
+        if profile.backend.asksThePhone, let sid = approveSid, !sid.isEmpty {
             parts += ["--approve-sid", shq(sid)]
         }
         // Attached folders: writable for the agent (pervio-chat → the CLI's --add-dir).

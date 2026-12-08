@@ -57,8 +57,8 @@ Pervio 通过 SSH 连接你自己的 Mac,Tailscale 负责两台设备之间的�
 1. **远程登录(SSH)——必须**
    系统设置 → 通用 → 共享 → 打开「远程登录」。
    "允许访问"选"仅这些用户:你自己"即可。
-2. **引擎:Claude Code、Codex 或 Cursor,至少装一个**
-   聊天、后台 Run、双开、工作流步骤用哪家都行;市场里自带的工作流模板目前每一步写的都是 Claude,只装 Codex 或 Cursor 的话这些刊物暂时跑不了。
+2. **引擎:Claude Code、Codex、Cursor 或 Antigravity,至少装一个**
+   聊天、后台 Run、双开、工作流步骤用哪家都行;市场里自带的工作流模板目前每一步写的都是 Claude,只装别家的话这些刊物暂时跑不了。
    没有 npm 就先装 Node:[https://nodejs.org](https://nodejs.org)。
 
    **Claude Code**
@@ -100,7 +100,18 @@ Pervio 通过 SSH 连接你自己的 Mac,Tailscale 负责两台设备之间的�
 
    免费的 Hobby 账号就能登录。Cursor 的登录态在 `~/.cursor/`,SSH 下能用。它的模型菜单是账号自己的(`agent models`),手机连上后自动拿到。
 
-   手机连上这台 Mac 时会探测装了什么:默认引擎没装、别家装了,就自动切过去,不用手动选;服务器列表下面会写出 `claude ✗ · codex ✓ · cursor ✓ · tmux ✓`。市场里要 Claude 的模板会灰掉并写明原因。
+   **Antigravity**(谷歌的 `agy`,2026-12 起支持:iPhone 版从 build 202612071548 起,安卓版从下一个安装包起)
+
+   ```
+   brew install --cask antigravity-cli       # 不用 Homebrew: curl -fsSL https://antigravity.google/cli/install.sh | bash
+   agy                                       # 第一次运行按提示登录谷歌账号
+   ```
+
+   登录存在 macOS 钥匙串里。手机发起的对话走 SSH,钥匙串解锁着才读得到;Mac 重启或睡眠后钥匙串锁上,对话会报"没登录"。
+   两个办法:在 Mac 上解锁一次(`security unlock-keychain ~/Library/Keychains/login.keychain-db`),或者在手机的终端里再跑一次 `agy` 登录——按它自己的说明,钥匙串锁着时在 SSH 里登录会存成文件,之后不受钥匙串影响(这一条我们没验证过)。
+   它的模型菜单也是账号自己的(`agy models`),型号名里带着思考强度。它没法在手机上弹审批:权限三档——只出计划、在项目里干活(命令跑在它自己的沙盒里)、全部放行;中间那档遇到要你点头的操作(写项目外的文件、要出沙盒的命令)会直接拒绝并结束这一轮,手机上会写明拒绝了什么。
+
+   手机连上这台 Mac 时会探测装了什么:默认引擎没装、别家装了,就自动切过去,不用手动选;服务器列表下面会写出 `claude ✗ · codex ✓ · cursor ✓ · tmux ✓`(装了 Antigravity 的会多一项)。市场里要 Claude 的模板会灰掉并写明原因。
 
    **工作目录就是范围**:手机上这台机器只看这个文件夹及其子文件夹里的东西——对话列表、全文搜索、后台任务、新对话选目录都出不去(给对话附加文件不受限,`~/a` 的条目也能附上 `~` 下任何文件)。填 `~` 看整台 Mac,填 `~/a` 只看 a。同一台 Mac 可以添加多次,每条配置一个工作目录,各看各的范围(比如一条 `~` 看全部,再按项目各加一条)。
 

@@ -6,10 +6,12 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dest="$HOME/.pervio/bin"
 
-# Everything we ship, as "<mode> <path under the repo's server/>". The last two
-# are data, not launchers: pervio-brief.md is a prompt, and _pervio_lib.py is the
+# Everything we ship, as "<mode> <path under the repo's server/>". The last three
+# are data, not launchers: pervio-brief.md is a prompt, _pervio_lib.py is the
 # shared child-agent library imported by pervio-orchestrate / pervio-dispatch —
-# not executable itself, but the scripts die without it next to them.
+# not executable itself, but the scripts die without it next to them — and
+# _pervio_agy.py is what the Antigravity translator, pervio-sessions and the
+# model menu know about `agy`'s names and store.
 payload=(
   "0755 bin/pervio-chat"
   "0755 bin/pervio-run"
@@ -32,9 +34,11 @@ payload=(
   "0755 bin/pervio-group"
   "0755 bin/pervio-provider"
   "0755 bin/pervio-cursor-stream"
+  "0755 bin/pervio-antigravity-stream"
   "0755 bin/pervio-ports"
   "0644 bin/pervio-brief.md"
   "0644 bin/_pervio_lib.py"
+  "0644 bin/_pervio_agy.py"
 )
 
 stage=""; cred_tmp=""

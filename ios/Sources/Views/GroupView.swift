@@ -496,11 +496,18 @@ struct GroupView: View {
         guard let m = members.first(where: { $0.key == key })?.member else { return }
         var p = profile
         p.backend = m.agent
-        if m.agent == .codex {
+        switch m.agent {
+        case .codex:
             p.codexModel = m.model ?? ""
             p.codexEffort = m.effort ?? ""
             p.codexSandbox = m.sandbox ?? "workspace-write"
-        } else {
+        case .cursor:
+            p.cursorModel = m.model ?? ""
+            p.permissionMode = m.perm ?? "auto"
+        case .antigravity:
+            p.antigravityModel = m.model ?? ""
+            p.permissionMode = m.perm ?? "auto"
+        case .claude:
             p.model = m.model ?? ""
             p.effort = m.effort ?? ""
             p.permissionMode = m.perm ?? "auto"
@@ -521,8 +528,10 @@ struct GroupView: View {
             if p.codexEffort != before.codexEffort { fields["effort"] = p.codexEffort }
             if p.codexSandbox != before.codexSandbox { fields["sandbox"] = p.codexSandbox }
         } else {
-            if p.model != before.model { fields["model"] = p.model }
-            if p.effort != before.effort { fields["effort"] = p.effort }
+            // Each engine keeps its model under its own name (activeModel);
+            // only Claude has an effort of its own to send.
+            if p.activeModel != before.activeModel { fields["model"] = p.activeModel }
+            if p.backend.hasEffort, p.effort != before.effort { fields["effort"] = p.effort }
             if p.permissionMode != before.permissionMode { fields["perm"] = p.permissionMode }
         }
         guard !fields.isEmpty else { return }
@@ -838,7 +847,7 @@ struct GroupCreateSheet: View {
     let primarySession: String
     let onCreated: (ChatGroup) -> Void
 
-    private enum PartnerChoice: Hashable { case newCodex, newClaude, newCursor, existing }
+    private enum PartnerChoice: Hashable { case newCodex, newClaude, newCursor, newAntigravity, existing }
     @State private var partner: PartnerChoice = .newCodex
     @State private var existing: SessionSummary?
     @State private var sessions: [SessionSummary] = []
@@ -902,6 +911,9 @@ struct GroupCreateSheet: View {
                         if EngineStore.shared.probe(for: profile)?.has(.cursor) == true {
                             Text(L.groupPartnerNew("cursor")).tag(PartnerChoice.newCursor)
                         }
+                        if EngineStore.shared.probe(for: profile)?.has(.antigravity) == true {
+                            Text(L.groupPartnerNew("antigravity")).tag(PartnerChoice.newAntigravity)
+                        }
                         Text(L.groupPartnerExisting()).tag(PartnerChoice.existing)
                     }
                     .pickerStyle(.inline).labelsHidden()
@@ -943,6 +955,7 @@ struct GroupCreateSheet: View {
         case .newCodex: return "codex"
         case .newClaude: return "claude"
         case .newCursor: return "cursor"
+        case .newAntigravity: return "antigravity"
         case .existing: return existing?.agent.rawValue ?? "codex"
         }
     }
@@ -961,8 +974,11 @@ struct GroupCreateSheet: View {
             // A watch task runs detached, and a detached run cannot ask: an
             // ask-tier primary starts as acceptEdits (the sheet says so).
             primary["perm"] = (mode == "watch" && profile.permissionMode == "default") ? "acceptEdits" : profile.permissionMode
-            if !profile.model.isEmpty { primary["model"] = profile.model }
-            if !profile.effort.isEmpty { primary["effort"] = profile.effort }
+            // The engine's OWN model (Cursor's and Antigravity's are their own
+            // names; Claude's id went to a Cursor primary before), and an effort
+            // only where the engine has one.
+            if !profile.activeModel.isEmpty { primary["model"] = profile.activeModel }
+            if profile.backend.hasEffort, !profile.effort.isEmpty { primary["effort"] = profile.effort }
         }
         // 头脑风暴 is for thinking: everyone starts read-only, the primary too
         // (two writers on one tree collide); member settings can open one up.
@@ -988,6 +1004,7 @@ struct GroupCreateSheet: View {
         case .newCodex: backend = .codex; session = ""
         case .newClaude: backend = .claude; session = ""
         case .newCursor: backend = .cursor; session = ""
+        case .newAntigravity: backend = .antigravity; session = ""
         case .existing:
             guard let existing else { return }
             backend = existing.agent; session = existing.id

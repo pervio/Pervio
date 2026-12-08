@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""pervio-antigravity-stream — Antigravity CLI's `agy -p --output-format
+stream-json` on stdin, Claude Code's stream-json shape on stdout, line by line,
+unbuffered.
+
+Why: the same reason as pervio-cursor-stream — everything downstream (the
+phone's event parser, pervio-run's progress trace, pervio-group reading a reply)
+speaks ONE event vocabulary, Claude's. A fourth engine is translated here and
+no other layer learns of it.
+
+Held to real turns of agy 1.5.25 (this computer, signed in, 2026-12-07; the
+recordings, with the home folder's name taken out, are server/tests/fixtures/
+antigravity/*.jsonl). The vendor's page (antigravity.google/docs/cli/headless)
+names three events; what a real run adds to it is marked "seen".
+
+    {"event":"init","conversation_id":…,"init":{"cwd":…,"tools":[…],"permission_mode":…}}
+        init.model is there only when --model was passed (seen)   → system/init
+    {"event":"step_update","step_update":{conversation_id, step_index, state, step_type, …}}
+        every field under the key named after the event (seen)
+      state: ACTIVE | DONE | ERROR (seen: ERROR is how a tool that failed or was
+             refused ends — it never reaches DONE)
+      step_type:
+        user_input                  the prompt echoed                    → dropped
+        agent_response + text_delta a DELTA of the text (seen), one step per
+                                    model request, several a turn; the last
+                                    delta of each is "\n"                → stream_event text_delta
+        tool                        tool_name, tool_info{name, parameters,
+                                    output?, error?{type, message}}      → assistant tool_use, then
+                                                                           user tool_result
+        subagent (seen)             tool_name invoke_subagent,
+                                    subagent_info{subagents[{type_name, role,
+                                    initial_prompt, + conversation_id, log_uri
+                                    once DONE}]}; DONE comes at once — the
+                                    sub-agent works on while the turn waits → a Task tool row, and the
+                                                                           words Claude Code uses for
+                                                                           a sub-agent (task_started,
+                                                                           task_notification)
+        system_message (seen)       no text on the stream: a sub-agent's report
+                                    arriving, or a notice                → the report closes its task
+        error_message (seen)        no text on the stream: the model service
+                                    refused ("No capacity available for model
+                                    …", HTTP 503) and agy is trying again —
+                                    six of them and 100 silent seconds in the
+                                    first real turn                      → a line of thinking text,
+                                                                           so the wait says why
+        checkpoint                  a save point                         → dropped
+    {"event":"result","result":{conversation_id, status, response, error?,
+        duration_seconds, num_turns, usage{…}, denied_actions?[{action,
+        display_name}], finished_reason?}}                               → result, Claude's shape
+
+What a real run showed that the page does not say:
+  * The tools a stream names are read_file, write_file, edit_file, run_command,
+    update_steps, search_web, invoke_subagent — NOT the names init.tools lists
+    (view_file, write_to_file, replace_file_content, …). Their parameters are
+    capitalised (Path, CommandLine) and the stream leaves out what was written:
+    write_file and edit_file carry only Path. The whole of it (Content, Target,
+    Replacement) is in the conversation's record on disk, which pervio-sessions
+    reads when the person taps the row.
+  * run_command's output is "Command exited with code N.\n\nCommand output:\n…"
+    with \r\n line ends; read_file's is a summary ("3 lines, 20 bytes").
+  * A refusal ENDS the turn. With no --dangerously-skip-permissions agy runs
+    commands in its sandbox and writes inside the project without asking; what
+    needs a person (a write outside the project, a command that leaves the
+    sandbox) is refused because a headless run "cannot prompt", and the turn
+    stops there: status SUCCESS, an empty response, denied_actions, exit 0. That
+    is said here in words — an empty bubble would read as a hang.
+  * --mode plan writes the plan to a file of its own
+    (<data dir>/brain/<conversation>/implementation_plan.md) and answers with a
+    link to it, which a phone cannot open. The file's text goes on the channel
+    as the tool Claude Code presents a plan with (ExitPlanMode), so the phone's
+    plan sheet — read, approve, or send back — works as it does for Claude.
+  * result.duration_seconds counts from when the CONVERSATION was made, not the
+    turn (a resumed one said 588 s for a 28 s turn): the turn is timed here.
+  * result.response is every step's text joined, narration included ("I read
+    the file; next I will run ls."). What a turn "answered" — the reply a group
+    hands on, the words of a notification — is its LAST step's text, as Claude's
+    result is its last message.
+  * Not signed in: exit 1 and one result, status ERROR, error "authentication
+    failed or timed out". An unknown model or conversation: the same shape with
+    its own words. A flag agy does not know: exit 2, nothing on stdout, the
+    reason and then the whole usage text on stderr (pervio-chat says the reason).
+
+Where a sign-in is kept (agy 1.5.25's own log and release notes): made at the
+computer's own screen, in the login keychain (service "gemini", account
+"antigravity"). Over SSH — a turn started from the phone, a shell in the phone's
+terminal — agy "reuses it when your login Keychain is unlocked, and falls back
+to file-based token storage when locked" (its release notes' words). Seen here:
+with the keychain locked, a turn over SSH said "authentication failed or timed
+out" though the person had signed in at the screen an hour before (its log:
+"Failed to load stored token from keyring … exit status 36"); once they had
+unlocked the keychain (`security unlock-keychain`) the same turns were signed in
+("keyringAuth: loaded token"), with no new sign-in. NOT seen: a sign-in made
+over SSH while the keychain is locked landing in the file store — that is the
+release notes' account, and it is what the words below send the person to do,
+because it is the one sign-in that does not stop working when the keychain
+locks again (a restart, a sleep). AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 makes any
+process use the file store only.
+
+The record on disk (its layout is in _pervio_agy.py, which pervio-sessions
+reads history with) is asked two things only: an ERROR_MESSAGE row has the words
+the stream leaves out, and a SYSTEM_MESSAGE row says who sent it. Never needed:
+with no record the retry line is said without its reason and a sub-agent's task
+closes when the turn does.
+
+Anything not recognised passes through untouched, so a new event never silently
+vanishes — the phone ignores what it does not know.
+"""
+import json
+import os
+import sys
+import time
+
+sys.dont_write_bytecode = True              # no __pycache__ beside the launchers
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _pervio_agy import (is_plan_path, last_words, message_from, path_of, read_plan, row_at,   # noqa: E402
+                         shown_name, tool_input, clean_output)
+
+_OK = ("SUCCESS",)
+
+
+def _emit(o):
+    sys.stdout.write(json.dumps(o, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _result_text(raw, info, state):
+    err = info.get("error")
+    if isinstance(err, dict) and (err.get("message") or err.get("type")):
+        return str(err.get("message") or err.get("type")), True
+    text, failed = clean_output(raw, info.get("output"))
+    return text, failed or state == "ERROR"
+
+
+def denied_words(denied):
+    names = []
+    for d in denied:
+        if isinstance(d, dict):
+            n = str(d.get("display_name") or d.get("action") or "").strip()
+            a = str(d.get("action") or "").strip()
+            label = "%s (%s)" % (n, a) if n and a and n.lower() != a.lower() else (n or a)
+            if label and label not in names:
+                names.append(label)
+    what = ", ".join(names) or "a tool"
+    return ("Antigravity stopped here: it needed your approval for %s, and a turn started from the phone has "
+            "no way to ask you — Antigravity refuses and ends the turn. To let it go on, send the message again "
+            "with this conversation's permission set to run everything; or allow that one kind of action on the "
+            "computer, under permissions.allow in ~/.gemini/antigravity-cli/settings.json." % what)
+
+
+def main():
+    started = time.time()
+    sid = None
+    opened = set()          # tool steps whose tool_use has been said
+    closed = set()          # …and whose tool_result has
+    said = {}               # step_index -> the text of that step so far
+    order = []              # agent_response steps, in the order they began
+    talking = None          # the step whose text was the last thing said (None after a tool row)
+    tasks = {}              # task id -> {"cid": sub-agent's conversation, "t": when it began}
+    errors = 0              # error_message steps this turn
+    saw_result = False      # exit 3 when the agent never answered: pervio-chat then
+                            # puts its stderr reason on the channel
+
+    def end_task(tid, status, summary):
+        t = tasks.pop(tid, None)
+        if t is None:
+            return
+        _emit({"type": "system", "subtype": "task_notification", "task_id": tid, "status": status,
+               "summary": (summary or "")[:2000],
+               "usage": {"total_tokens": 0, "tool_uses": 0, "duration_ms": int(max(0.0, time.time() - t["t"]) * 1000)},
+               "session_id": sid})
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(o, dict):
+            continue
+        ev = o.get("event")
+        if isinstance(o.get("conversation_id"), str) and o["conversation_id"]:
+            sid = o["conversation_id"]
+
+        if ev == "init":
+            init = o.get("init") if isinstance(o.get("init"), dict) else {}
+            row = {"type": "system", "subtype": "init", "session_id": sid}
+            model = o.get("model") or init.get("model")
+            if isinstance(model, str) and model:
+                row["model"] = model
+            if isinstance(init.get("cwd"), str):
+                row["cwd"] = init["cwd"]
+            if isinstance(init.get("permission_mode"), str):
+                row["permissionMode"] = init["permission_mode"]
+            if isinstance(init.get("tools"), list):
+                row["tools"] = init["tools"]
+            _emit(row)
+            continue
+
+        if ev == "step_update":
+            s = o.get("step_update") if isinstance(o.get("step_update"), dict) else o
+            if isinstance(s.get("conversation_id"), str) and s["conversation_id"]:
+                sid = s["conversation_id"]
+            kind = s.get("step_type")
+            idx = s.get("step_index")
+            state = s.get("state")
+            if kind in ("user_input", "checkpoint"):
+                continue
+            if kind == "error_message":
+                errors += 1
+                row = row_at(sid, idx, tries=2)
+                why = str((row or {}).get("error") or "").strip().split("\n")[0]
+                why = why if len(why) <= 180 else why[:180].rstrip() + "…"
+                words = ("Antigravity: %s — it is trying again.\n" % why if why else
+                         "Antigravity: the model service returned an error (%d so far this turn); it is trying again.\n" % errors)
+                _emit({"type": "stream_event", "event": {"type": "content_block_delta",
+                       "delta": {"type": "thinking_delta", "thinking": words}}, "session_id": sid})
+                continue
+            if kind == "system_message":
+                if tasks:
+                    sender, text = message_from(row_at(sid, idx))
+                    for tid, t in list(tasks.items()):
+                        if sender and t.get("cid") == sender:
+                            end_task(tid, "completed", text)
+                continue
+            if kind == "agent_response":
+                text = s.get("text_delta")
+                if isinstance(text, str) and text:
+                    if idx not in said:
+                        order.append(idx)
+                    said[idx] = said.get(idx, "") + text
+                    # Each step's text ends in one "\n". Two steps with no tool row
+                    # between them ("Waiting for the sub-agent." / "It reported …")
+                    # would run together as one paragraph on the phone: a blank line
+                    # keeps them apart, as they are when the conversation is reloaded.
+                    if talking is not None and talking != idx:
+                        text = "\n" + text
+                    talking = idx
+                    _emit({"type": "stream_event", "event": {"type": "content_block_delta",
+                           "delta": {"type": "text_delta", "text": text}}, "session_id": sid})
+                continue
+            if kind == "subagent":
+                subs = (s.get("subagent_info") or {}).get("subagents") if isinstance(s.get("subagent_info"), dict) else None
+                subs = [x for x in subs if isinstance(x, dict)] if isinstance(subs, list) else []
+                call_id = "agy-%s" % (idx if idx is not None else len(opened))
+                talking = None
+                if call_id not in opened:
+                    opened.add(call_id)
+                    first = subs[0] if subs else {}
+                    _emit({"type": "assistant", "message": {"role": "assistant", "content": [
+                           {"type": "tool_use", "id": call_id, "name": "Task",
+                            "input": tool_input("invoke_subagent", "Task", first)}]}, "session_id": sid})
+                    for n, sub in enumerate(subs):
+                        tid = "%s-%d" % (call_id, n)
+                        tasks[tid] = {"cid": None, "t": time.time()}
+                        row = {"type": "system", "subtype": "task_started", "task_id": tid, "task_type": "local_agent",
+                               "description": str(sub.get("role") or sub.get("initial_prompt") or "Sub-agent")[:300],
+                               "is_backgrounded": False, "session_id": sid}
+                        if sub.get("type_name"):
+                            row["subagent_type"] = str(sub["type_name"])[:80]
+                        _emit(row)
+                if state != "ACTIVE":
+                    for n, sub in enumerate(subs):
+                        tid = "%s-%d" % (call_id, n)
+                        if tid in tasks and isinstance(sub.get("conversation_id"), str):
+                            tasks[tid]["cid"] = sub["conversation_id"]
+                    if call_id not in closed:
+                        closed.add(call_id)
+                        block = {"type": "tool_result", "tool_use_id": call_id,
+                                 "content": "started" if state == "DONE" else "could not start"}
+                        if state != "DONE":
+                            block["is_error"] = True
+                            for n in range(len(subs)):
+                                end_task("%s-%d" % (call_id, n), "failed", "")
+                        _emit({"type": "user", "message": {"role": "user", "content": [block]}, "session_id": sid})
+                continue
+            if kind == "tool":
+                info = s.get("tool_info") if isinstance(s.get("tool_info"), dict) else {}
+                raw = info.get("name") or s.get("tool_name") or "tool"
+                shown = shown_name(raw)
+                params = info.get("parameters")
+                call_id = "agy-%s" % (idx if idx is not None else len(opened))
+                talking = None
+                # The plan is a file agy writes for itself: it is shown as the plan it
+                # is, once written, and not as a Write of a file the phone cannot open.
+                plan = shown in ("Write", "Edit") and is_plan_path(path_of(params))
+                if call_id not in opened and not plan:
+                    opened.add(call_id)
+                    _emit({"type": "assistant", "message": {"role": "assistant", "content": [
+                           {"type": "tool_use", "id": call_id, "name": shown,
+                            "input": tool_input(raw, shown, params)}]}, "session_id": sid})
+                if state != "ACTIVE" and call_id not in closed:
+                    closed.add(call_id)
+                    text, failed = _result_text(raw, info, state)
+                    if plan:
+                        body = "" if failed else read_plan(path_of(params))
+                        if not body:
+                            # not written after all: say the row it was, with what went wrong
+                            _emit({"type": "assistant", "message": {"role": "assistant", "content": [
+                                   {"type": "tool_use", "id": call_id, "name": shown,
+                                    "input": tool_input(raw, shown, params)}]}, "session_id": sid})
+                        else:
+                            _emit({"type": "assistant", "message": {"role": "assistant", "content": [
+                                   {"type": "tool_use", "id": call_id, "name": "ExitPlanMode",
+                                    "input": {"plan": body}}]}, "session_id": sid})
+                    block = {"type": "tool_result", "tool_use_id": call_id, "content": text}
+                    if failed:
+                        block["is_error"] = True
+                    _emit({"type": "user", "message": {"role": "user", "content": [block]}, "session_id": sid})
+                continue
+            _emit(o)                                  # a step type not known here
+            continue
+
+        if ev == "result":
+            r = o.get("result") if isinstance(o.get("result"), dict) else o
+            saw_result = True
+            status = r.get("status")
+            ok = status in _OK or (status is None and not r.get("error"))
+            err = r.get("error")
+            if isinstance(err, dict):
+                err = err.get("message") or json.dumps(err, ensure_ascii=False)
+            # sub-agents nobody reported on: closed with the turn, by what their own record says last
+            for tid, t in list(tasks.items()):
+                words = last_words(t.get("cid")) if t.get("cid") else ""
+                end_task(tid, "completed" if (ok and words) else "stopped", words)
+            whole = r.get("response") if isinstance(r.get("response"), str) else ""
+            last = next((said[i] for i in reversed(order) if said[i].strip()), "")
+            text = (last or whole).strip("\n")
+            denied = r.get("denied_actions") if isinstance(r.get("denied_actions"), list) else []
+            if denied:
+                note = denied_words(denied)
+                if text:
+                    text += "\n\n" + note
+                else:
+                    text, ok = note, False            # nothing was answered: the turn failed, and says why
+            if not ok and not text:
+                text = str(err or status or "the agent ended without an answer")
+                if "authentication" in text.lower():
+                    text = ("Antigravity is not signed in for turns started from the phone. Open the terminal "
+                            "in the Pervio app (or any SSH session to this computer) and run `agy` there once; "
+                            "if it asks, sign in with your Google account. A sign-in made at the computer's own "
+                            "screen is kept in its keychain, which a remote session cannot read while the "
+                            "keychain is locked. (agy: %s)" % text)
+            u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+            row = {"type": "result", "subtype": "success" if ok else "error", "is_error": not ok,
+                   "result": text, "session_id": r.get("conversation_id") or sid,
+                   "duration_ms": int(max(0.0, time.time() - started) * 1000),
+                   "usage": {"input_tokens": int(u.get("input_tokens") or 0),
+                             "output_tokens": int(u.get("output_tokens") or 0),
+                             "cache_read_input_tokens": int(u.get("cache_read_tokens") or 0),
+                             "cache_creation_input_tokens": 0}}
+            if isinstance(r.get("num_turns"), int):
+                row["num_turns"] = r["num_turns"]
+            if status and not ok:
+                row["status"] = status
+            _emit(row)
+            # one result a turn; a streamed session has several turns in one process
+            opened.clear(); closed.clear(); said.clear(); del order[:]
+            errors = 0
+            talking = None
+            started = time.time()
+            continue
+
+        _emit(o)
+    sys.exit(0 if saw_result else 3)
+
+
+if __name__ == "__main__":
+    main()

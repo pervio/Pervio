@@ -109,7 +109,18 @@ struct ChatConfigView: View {
                 }
 
                 Section("Model") {
-                    if profile.backend == .cursor {
+                    if profile.backend == .antigravity {
+                        TextField("antigravity model — empty = its default", text: $profile.antigravityModel)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Menu("Quick pick…") {
+                            ForEach(ModelOption.antigravityPresets) { m in
+                                Button(m.label) { profile.antigravityModel = m.value }
+                            }
+                        }
+                        .font(.callout)
+                        Text("Your Google account's models (`agy models` on the computer). Empty = Antigravity's own default. Effort is part of the model name.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if profile.backend == .cursor {
                         TextField("cursor model — empty = auto", text: $profile.cursorModel)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
                         Menu("Quick pick…") {
@@ -190,8 +201,8 @@ struct ChatConfigView: View {
                 } }
 
                 Section("Run mode (tool permissions)") {
-                    if profile.backend == .cursor {
-                        ForEach(CursorRunMode.all) { mode in
+                    if !profile.backend.asksThePhone {
+                        ForEach(CursorRunMode.tiers(for: profile.backend)) { mode in
                             Button {
                                 profile.permissionMode = mode.id
                             } label: {
@@ -204,14 +215,16 @@ struct ChatConfigView: View {
                                         Text(mode.subtitle).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 8)
-                                    if CursorRunMode.named(profile.permissionMode).id == mode.id {
+                                    if CursorRunMode.named(profile.permissionMode, for: profile.backend).id == mode.id {
                                         Image(systemName: "checkmark").foregroundStyle(.tint)
                                     }
                                 }
                             }
                             .buttonStyle(.plain)
                         }
-                        Text("Cursor can't show approval prompts on the phone, so it never asks — pick the level above (agent --mode plan / default / --force).")
+                        Text(profile.backend == .antigravity
+                             ? "Antigravity can't ask the phone for approval. What would need it is refused, and the turn ends there — pick the level above (agy --mode plan / its default / --dangerously-skip-permissions)."
+                             : "Cursor can't show approval prompts on the phone, so it never asks — pick the level above (agent --mode plan / default / --force).")
                             .font(.caption).foregroundStyle(.secondary)
                     } else if profile.backend == .codex {
                         CodexModeRows(profile: $profile)

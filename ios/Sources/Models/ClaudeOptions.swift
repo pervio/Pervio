@@ -63,6 +63,14 @@ struct ModelOption: Identifiable, Hashable {
 
     /// Cursor's menu (the Mac's paper overrides this; see ModelMenuStore.cursor).
     @MainActor static var cursorPresets: [ModelOption] { ModelMenuStore.shared.cursor }
+    /// Antigravity's menu: the account's own, as `agy models` lists it on the
+    /// computer (each family in several efforts, the effort part of the id).
+    /// Nothing is built in — which models an account has is the account's
+    /// business; "" is Antigravity's own default.
+    @MainActor static var antigravityPresets: [ModelOption] { ModelMenuStore.shared.antigravity }
+    static let builtinAntigravityPresets: [ModelOption] = [
+        .init(value: "", label: "Antigravity default (empty)"),
+    ]
     static let builtinCursorPresets: [ModelOption] = [
         .init(value: "",                            label: "Cursor auto (empty)"),
         .init(value: "gpt-5.3-codex",               label: "gpt-5.3-codex — Codex 5.3"),
@@ -193,6 +201,34 @@ struct CursorRunMode: Identifiable, Hashable {
     /// Any other Claude mode (default/auto) lands on Cursor's default.
     static func named(_ id: String) -> CursorRunMode {
         all.first { $0.id == id } ?? all[1]
+    }
+
+    /// Antigravity's three, on the same field (pervio-chat maps them: plan →
+    /// --mode plan, bypassPermissions → --dangerously-skip-permissions, anything
+    /// else → agy's own way). Held to a real agy 1.5.25 (2026-12-07): on its own
+    /// it writes inside the project and runs commands in its sandbox without
+    /// asking; what would need a person — a write outside the project, a
+    /// command that has to leave the sandbox — is refused, since nobody can be
+    /// asked, and the turn ends there.
+    static let antigravity: [CursorRunMode] = [
+        .init(id: "plan", title: "Plan first",
+              subtitle: "Writes a plan for you to approve — changes nothing (agy --mode plan)",
+              icon: "list.bullet.clipboard"),
+        .init(id: "acceptEdits", title: "Work in the project, sandboxed",
+              subtitle: "Edits files in the project; commands run in Antigravity's sandbox. What would need your approval is refused and ends the turn",
+              icon: "chevron.left.forwardslash.chevron.right"),
+        .init(id: "bypassPermissions", title: "Run everything",
+              subtitle: "Every command and edit, no questions (agy --dangerously-skip-permissions) · trusted servers only",
+              icon: "exclamationmark.triangle.fill", isDangerous: true),
+    ]
+
+    /// The three levels of an engine that cannot ask the phone mid-turn.
+    static func tiers(for backend: AgentBackend) -> [CursorRunMode] {
+        backend == .antigravity ? antigravity : all
+    }
+    static func named(_ id: String, for backend: AgentBackend) -> CursorRunMode {
+        let list = tiers(for: backend)
+        return list.first { $0.id == id } ?? list[1]
     }
 }
 

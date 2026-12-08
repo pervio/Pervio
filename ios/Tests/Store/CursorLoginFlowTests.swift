@@ -64,7 +64,7 @@ final class CursorLoginFlowTests: XCTestCase {
         store.cursorLoginOffer = nil
         XCTAssertTrue(store.offerCursorLoginIfLocked("Error: Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY environment variable.", atts: []),
                       "a Mac that never logged in gets the same one tap")
-        XCTAssertNotNil(ChatStore.failureHint("Authentication required. Please run 'agent login' first"))
+        XCTAssertNotNil(ChatStore.failureHint("Authentication required. Please run 'agent login' first", backend: .cursor))
 
         var c = TestFactory.profile(); c.backend = .claude
         let other = ChatStore(profile: c, secret: "s", resumeSessionId: nil, ssh: FakeSSH())

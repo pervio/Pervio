@@ -1745,8 +1745,8 @@ enum L {
     /// this first row says any one will do, and how to install this one.
     static func doctorClaudeMissing(_ lang: PromptLanguage = .current) -> String {
         t(lang,
-          "Claude Code、Codex、Cursor 一个都没找到，至少要装一个。装 Claude Code，到电脑的终端运行：\nnpm install -g @anthropic-ai/claude-code\n其他装法见 claude.com/claude-code。",
-          "None of Claude Code, Codex or Cursor was found — at least one is needed. To install Claude Code, run in the computer's terminal:\nnpm install -g @anthropic-ai/claude-code\nOther ways: claude.com/claude-code.")
+          "Claude Code、Codex、Cursor、Antigravity 一个都没找到，至少要装一个。装 Claude Code，到电脑的终端运行：\nnpm install -g @anthropic-ai/claude-code\n其他装法见 claude.com/claude-code。",
+          "None of Claude Code, Codex, Cursor or Antigravity was found — at least one is needed. To install Claude Code, run in the computer's terminal:\nnpm install -g @anthropic-ai/claude-code\nOther ways: claude.com/claude-code.")
     }
     static func doctorCodexTitle(_ lang: PromptLanguage = .current) -> String {
         t(lang, "Codex 安装", "Codex installed")
@@ -1765,6 +1765,14 @@ enum L {
         t(lang,
           "装 Cursor，到电脑的终端运行：\ncurl https://cursor.com/install -fsS | bash",
           "To install Cursor, run in the computer's terminal:\ncurl https://cursor.com/install -fsS | bash")
+    }
+    static func doctorAntigravityTitle(_ lang: PromptLanguage = .current) -> String {
+        t(lang, "Antigravity 安装", "Antigravity installed")
+    }
+    static func doctorAntigravityMissing(_ lang: PromptLanguage = .current) -> String {
+        t(lang,
+          "装 Antigravity，到电脑的终端运行：\nbrew install --cask antigravity-cli\n不用 Homebrew 的话：\ncurl -fsSL https://antigravity.google/cli/install.sh | bash",
+          "To install Antigravity, run in the computer's terminal:\nbrew install --cask antigravity-cli\nWithout Homebrew:\ncurl -fsSL https://antigravity.google/cli/install.sh | bash")
     }
     /// An agent not installed while another one is: nothing to fix.
     static func doctorAgentAbsent(_ lang: PromptLanguage = .current) -> String {

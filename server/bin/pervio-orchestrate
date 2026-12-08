@@ -1679,10 +1679,11 @@ def _run_agent_turn(s, backend, step_dir, prompt, jsonl, spec, wf, sid, iso):
         cmd += ["--allow", ",".join(allow)]
     model = resolve_model(s.get("model"))
     if model:
-        if backend == "cursor":
+        if backend in ("cursor", "antigravity"):
             # Cursor's own names only (gpt-5.3-codex, composer-2.5…): a tier word
             # (flagship/balanced/…) resolves to a Claude id, which means nothing
-            # to it — that step runs on Cursor's auto instead.
+            # to it — that step runs on Cursor's auto instead. The same for
+            # Antigravity, where a model it does not know fails the run outright.
             raw = (s.get("model") or "").strip()
             if raw and resolve_model(raw) == raw:
                 cmd += ["--model", raw]
@@ -3016,9 +3017,10 @@ def _sweep_conversations(wf, led, codex_threads=()):
       (b) wholesale — every ~/.claude/projects folder whose encoded name is under
           THIS workflow's own dir (step worktrees, fan-out/dispatch scratch dirs);
           those cwds exist only for this run, so the whole folders go, ids unneeded.
-    Codex sessions are recorded but left in place (pervio-sessions delete handles
-    claude session files only). Best-effort throughout — a sweep failure must
-    never block the delete itself."""
+    A Codex step's rollout files are removed directly (_sweep_codex_sessions); a
+    Cursor or Antigravity step's conversation through pervio-sessions delete
+    with its --backend. Best-effort throughout — a sweep failure must never
+    block the delete itself."""
     for st in (led.get("steps") or []):
         s_dir = st.get("sessionDir")
         # A retried step has EXTRA real conversations on disk: transient
@@ -3036,9 +3038,17 @@ def _sweep_conversations(wf, led, codex_threads=()):
             if not s_id or not s_dir:
                 continue
             try:
-                r = subprocess.run([sys.executable, os.path.join(SELF_DIR, "pervio-sessions"),
-                                    "delete", "--dir", s_dir, "--session", s_id],
-                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+                sweep = [sys.executable, os.path.join(SELF_DIR, "pervio-sessions"),
+                         "delete", "--dir", s_dir, "--session", s_id]
+                # Cursor and Antigravity keep their conversations in stores of their
+                # own, and pervio-sessions finds them only when told whose it is:
+                # without the name it looked in Claude's store, found nothing, said
+                # "not-found" with exit 0, and every such step's chat stayed in the
+                # phone's list after its workflow was deleted.
+                if st.get("backend") in ("cursor", "antigravity"):
+                    sweep += ["--backend", st["backend"]]
+                r = subprocess.run(sweep, stdin=subprocess.DEVNULL, capture_output=True,
+                                   timeout=45 if st.get("backend") == "antigravity" else 15)   # agy's own command does that one
                 # Best-effort (a failure must never block the delete), but no longer
                 # SILENT: a leftover conversation now leaves a trace to clean up later.
                 if r.returncode != 0:

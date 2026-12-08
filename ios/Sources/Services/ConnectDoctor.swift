@@ -2,8 +2,9 @@ import Foundation
 import SwiftUI
 
 /// 首连体检(roadmap 3.3)。一个陌生人第一次连自己的 Mac,十有八九卡在四件事
-/// 之一:SSH 没通、一个 agent 都没装(Claude Code / Codex / Cursor 有一个就够,
-/// 2026-11-29 起三家都查;之前只查 Claude,只装 Codex 的电脑会亮红)、Claude
+/// 之一:SSH 没通、一个 agent 都没装(Claude Code / Codex / Cursor / Antigravity
+/// 有一个就够,2026-11-29 起三家都查、2026-12-07 加上第四家;之前只查 Claude,
+/// 只装 Codex 的电脑会亮红)、Claude
 /// 没登录、python3 缺席。今天的报错只有一句
 /// "连不上服务器" —— 对开发者是日志,对新用户是天书。体检把这四件事逐项探测,
 /// 每项给"人话结论 + 怎么修",绿灯的也照样列出来,让人知道检查过什么。
@@ -74,6 +75,7 @@ final class ConnectDoctor: ObservableObject {
     echo "CODEX=$(find_cli codex)"
     cur="$(find_cli agent)"; [ -n "$cur" ] || cur="$(find_cli cursor-agent)"
     echo "CURSOR=$cur"
+    echo "ANTIGRAVITY=$(find_cli agy)"
     echo "CREDS=$( { [ -s "$HOME/.claude/.credentials.json" ] || [ -s "$HOME/.claude.json" ]; } && echo yes || echo no)"
     echo "PYTHON=$(command -v python3)"
     echo "SCRIPTS=$( [ -s "$HOME/.pervio/bin/.pervio-rev" ] && echo yes || echo no)"
@@ -92,6 +94,7 @@ final class ConnectDoctor: ObservableObject {
                 Check(id: "claude", title: L.doctorClaudeTitle(), verdict: .skipped, detail: L.doctorSkipped()),
                 Check(id: "codex", title: L.doctorCodexTitle(), verdict: .skipped, detail: L.doctorSkipped()),
                 Check(id: "cursor", title: L.doctorCursorTitle(), verdict: .skipped, detail: L.doctorSkipped()),
+                Check(id: "antigravity", title: L.doctorAntigravityTitle(), verdict: .skipped, detail: L.doctorSkipped()),
                 Check(id: "python", title: L.doctorPythonTitle(), verdict: .skipped, detail: L.doctorSkipped()),
             ]
             return
@@ -120,12 +123,14 @@ final class ConnectDoctor: ObservableObject {
             kv[String(line[..<eq]).trimmingCharacters(in: .whitespaces)] =
                 String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
         }
-        // One agent is enough: Claude Code, Codex and Cursor each hold a
-        // conversation on their own. A missing one is red only when there is
-        // none at all — then every row says how to install it, the first one
-        // saying that any one will do.
+        // One agent is enough: Claude Code, Codex, Cursor and Antigravity each
+        // hold a conversation on their own. A missing one is red only when
+        // there is none at all — then every row says how to install it, the
+        // first one saying that any one will do. (A probe from before
+        // Antigravity sends no ANTIGRAVITY line: read as not there.)
         let claude = kv["CLAUDE"] ?? "", codex = kv["CODEX"] ?? "", cursor = kv["CURSOR"] ?? ""
-        let anyAgent = !(claude.isEmpty && codex.isEmpty && cursor.isEmpty)
+        let antigravity = kv["ANTIGRAVITY"] ?? ""
+        let anyAgent = !(claude.isEmpty && codex.isEmpty && cursor.isEmpty && antigravity.isEmpty)
         func agent(_ id: String, _ title: String, _ path: String, missing: String) -> Check {
             if !path.isEmpty { return Check(id: id, title: title, verdict: .pass, detail: path) }
             return anyAgent ? Check(id: id, title: title, verdict: .note, detail: L.doctorAgentAbsent())
@@ -139,12 +144,13 @@ final class ConnectDoctor: ObservableObject {
         if !claude.isEmpty {
             out.append(kv["CREDS"] == "yes"
                 ? Check(id: "creds", title: L.doctorCredsTitle(), verdict: .pass, detail: L.doctorCredsPass())
-                : (codex.isEmpty && cursor.isEmpty)
+                : (codex.isEmpty && cursor.isEmpty && antigravity.isEmpty)
                     ? Check(id: "creds", title: L.doctorCredsTitle(), verdict: .fail, detail: L.doctorCredsMissing())
                     : Check(id: "creds", title: L.doctorCredsTitle(), verdict: .note, detail: L.doctorCredsOptional()))
         }
         out.append(agent("codex", L.doctorCodexTitle(), codex, missing: L.doctorCodexMissing()))
         out.append(agent("cursor", L.doctorCursorTitle(), cursor, missing: L.doctorCursorMissing()))
+        out.append(agent("antigravity", L.doctorAntigravityTitle(), antigravity, missing: L.doctorAntigravityMissing()))
         out.append((kv["PYTHON"] ?? "").isEmpty
             ? Check(id: "python", title: L.doctorPythonTitle(), verdict: .fail, detail: L.doctorPythonMissing())
             : Check(id: "python", title: L.doctorPythonTitle(), verdict: .pass, detail: kv["PYTHON"] ?? ""))

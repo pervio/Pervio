@@ -62,7 +62,7 @@ enum AgentEvent {
         switch backend {
         case .claude: return parseClaude(obj)
         case .codex:  return parseCodex(obj)
-        case .cursor: return parseClaude(obj)      // translated on the Mac (pervio-cursor-stream)
+        case .cursor, .antigravity: return parseClaude(obj)   // translated on the computer (pervio-cursor-stream, pervio-antigravity-stream)
         }
     }
 

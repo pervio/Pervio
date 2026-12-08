@@ -2292,7 +2292,7 @@ final class ChatStore: ObservableObject {
     func refreshUserUuidsForTesting() async { await refreshUserUuids() }
 
     private func refreshUserUuids() async {
-        guard profile.backend != .cursor, let sid = sessionId else { return }
+        guard profile.backend.canFork, let sid = sessionId else { return }
         let userCountBefore = messages.filter { $0.role == .user }.count
         let fetched = profile.backend == .codex
             ? try? await ssh.codexUserTurns(profile: profile, session: sid)
@@ -2375,7 +2375,7 @@ final class ChatStore: ObservableObject {
     /// it. nil when the anchor has no server uuid yet (not back-filled) or the
     /// engine's sessions cannot be forked (Claude only, like rewind).
     func branchAnchorUuid(for message: ChatMessage) -> String? {
-        guard profile.backend != .cursor, !message.isStreaming,
+        guard profile.backend.canFork, !message.isStreaming,
               let i = messages.firstIndex(where: { $0.id == message.id }) else { return nil }
         for m in messages[...i].reversed() where m.role == .user {
             return m.serverUuid
@@ -2735,9 +2735,13 @@ final class ChatStore: ObservableObject {
     /// the person stuck. Cursor's "Run security unlock-keychain and try again":
     /// its keychain login is locked for the SSH session — point at the Cursor
     /// API key field in server settings (2026-10-16).
-    nonisolated static func failureHint(_ reason: String) -> String? {
-        if Self.isCursorLoginFailure(reason) { return L.cursorKeychainHint() }
-        if reason.contains(Self.lockedMarker) { return L.takeoverHint() }   // codex: the thread is open elsewhere
+    /// What to add under a failed turn's reason — by the ENGINE that failed as
+    /// well as by its words. The words alone once decided it: any engine's
+    /// "Authentication required" drew Cursor's keychain advice, and Antigravity
+    /// says exactly that when it is not signed in (2026-12-07).
+    nonisolated static func failureHint(_ reason: String, backend: AgentBackend) -> String? {
+        if backend == .cursor, Self.isCursorLoginFailure(reason) { return L.cursorKeychainHint() }
+        if backend == .codex, reason.contains(Self.lockedMarker) { return L.takeoverHint() }   // the thread is open elsewhere
         return nil
     }
 
@@ -2844,7 +2848,7 @@ final class ChatStore: ObservableObject {
                     // refused/died) — show it, so "ended without a result" stops being
                     // a guessing game.
                     let why = status.error.isEmpty ? "" : "\n" + status.error
-                    let hint = Self.failureHint(status.error).map { "\n" + $0 } ?? ""
+                    let hint = Self.failureHint(status.error, backend: profile.backend).map { "\n" + $0 } ?? ""
                     messages.append(.system("⚠️ The background run ended without a result." + why + hint))
                     offerTakeoverIfLocked(status.error, atts: atts)
                     offerCursorLoginIfLocked(status.error, atts: atts)
@@ -3555,7 +3559,7 @@ final class ChatStore: ObservableObject {
             }
             turnCompacted = false
             m.isError = isError
-            if isError, let hint = Self.failureHint(text) {
+            if isError, let hint = Self.failureHint(text, backend: profile.backend) {
                 let add = (m.text.isEmpty ? "" : "\n\n") + hint
                 m.text += add
                 m.appendText(add)
