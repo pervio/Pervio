@@ -95,6 +95,10 @@ The phone has to be able to reach the computer: the same Wi-Fi is enough to try
 it, and [Tailscale](https://tailscale.com) is the easy way from anywhere. The
 steps below are for a Mac.
 
+On Android the app is in beta: the APK is on the
+[Releases page](https://github.com/pervio/Pervio/releases), and its source is
+in [`android/`](android/README.md).
+
 1. Install the app from TestFlight: <https://testflight.apple.com/join/EagwZXV1>.
 2. On the Mac: System Settings → General → Sharing → turn on **Remote Login**.
 3. On the Mac: install and sign in to an engine, in the Mac's own Terminal:

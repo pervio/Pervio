@@ -353,6 +353,29 @@ check("M3a a row: its folders as paths, its time as seconds (2026-12-07 14:12:58
       one.get("dirs") == [proj] and one.get("modified") == 1796652778
       and next(r for r in rows if r["id"] == case_id("subagent", 2))["parent"] == case_id("subagent")
       and next(r for r in rows if r["id"] == case_id("subagent", 2))["depth"] == 1, one)
+SHARED = os.path.join(HERE, "..", "..", "ios", "Tests", "Store", "AntigravityFamiliesCases.json")
+with open(SHARED, encoding="utf-8") as f:
+    shared = json.load(f)
+fam = agy.families(shared["rows"])
+check("M5 a model agy lists once per effort is one model with those efforts — and the cases both apps are tested against "
+      "(ios/Tests/Store/AntigravityFamiliesCases.json) carry exactly what this makes of their rows",
+      fam == shared["families"] and [f["key"] for f in fam] == ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator-neon",
+                                                                 "gemini-pro-orchestrator", "claude-opus-5-5"]
+      and [e["level"] for e in fam[0]["efforts"]] == ["low", "medium", "high", "xhigh"] and fam[0]["first"] == "high"
+      and fam[2] == {"key": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)", "first": "", "efforts": []}, fam)
+every = sorted(e["id"] for f in fam for e in f["efforts"]) + sorted(f["key"] for f in fam if not f["efforts"])
+check("M5a every row is still there under the id agy printed, once", sorted(every) == sorted(r["id"] for r in shared["rows"]), every)
+odd = agy.families([
+    {"id": "alpha-fast", "note": "Alpha (High)"},                  # the label names an effort the id does not end in
+    {"id": "beta-high", "note": "Beta (High)"}, {"id": "beta", "note": "Beta"},        # the family's id is itself a row
+    {"id": "gamma-low", "note": "Gamma (Low)"}, {"id": "gamma-low", "note": "Gamma (Low)"},   # the same effort twice
+    {"id": "delta-low", "note": "Delta (Low)"}, {"id": "delta-high", "note": "Delta Two (High)"},   # one id stem, two names
+    {"id": "", "note": "nothing"}, "not a row", {"id": "epsilon-max", "note": "Epsilon (MAX)"}, {"note": "no id"},
+])
+check("M5b a row is grouped only when its id AND its label both say so; anything else stays a row of its own, as agy printed it",
+      [(f["key"], [e["level"] for e in f["efforts"]]) for f in odd] == [
+          ("alpha-fast", []), ("beta-high", []), ("beta", []), ("gamma", ["low"]), ("gamma-low", []),
+          ("delta", ["low"]), ("delta-high", []), ("epsilon", ["max"])] and agy.families([]) == [], odd)
 check("M4 a plan path is agy's own plan file and nothing else",
       agy.is_plan_path("/h/.gemini/antigravity-cli/brain/abc/implementation_plan.md")
       and not agy.is_plan_path("/h/project/implementation_plan.md") and not agy.is_plan_path("/h/brain/x/notes.md")
@@ -585,13 +608,20 @@ m, p = menu()
 check("G2 the menu is the account's own list, as `agy models` prints it (id, a tab, the name), in agy's order",
       m == [{"id": "gemini-4-neon-high", "note": "Gemini 4 Neon (High)"}, {"id": "gemini-4-neon-low", "note": "Gemini 4 Neon (Low)"},
             {"id": "claude-opus-5-5-high", "note": "Claude Opus 5.5 (High)"}], (m, p.stderr[-200:]))
+fams = (json.loads(p.stdout).get("chat") or {}).get("antigravityFamilies")
+check("G2a … and beside it the same rows as families — a model, its efforts weakest first — for the phones' two choices",
+      fams == [{"key": "gemini-4-neon", "name": "Gemini 4 Neon", "first": "high",
+                "efforts": [{"level": "low", "id": "gemini-4-neon-low"}, {"level": "high", "id": "gemini-4-neon-high"}]},
+               {"key": "claude-opus-5-5", "name": "Claude Opus 5.5", "first": "high",
+                "efforts": [{"level": "high", "id": "claude-opus-5-5-high"}]}], fams)
 n = open(log).read().count("models")
 m2, p = menu(FAKE_AGY_SIGNED_OUT="1")
 check("G3 … and kept for a day: the next ask does not run agy again", m2 == m and open(log).read().count("models") == n
       and stat.S_IMODE(os.stat(os.path.dirname(cache)).st_mode) & 0o077 == 0, (m2, n))
 os.remove(cache)
 m, p = menu(PERVIO_AGY_BIN=os.path.join(home, "no-such-agy"))
-check("G4 no agy on the computer: none listed, and the rest of the menu is whole", m == []
+check("G4 no agy on the computer: none listed — no families either — and the rest of the menu is whole", m == []
+      and (json.loads(p.stdout).get("chat") or {}).get("antigravityFamilies") == []
       and "claude" in (json.loads(p.stdout).get("chat") or {}), (m, p.stderr[-200:]))
 
 # Where a Python keeps bytecode is its own business — beside the source in a __pycache__ (most), or in a folder of

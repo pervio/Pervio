@@ -112,13 +112,8 @@ struct ChatConfigView: View {
                     if profile.backend == .antigravity {
                         TextField("antigravity model — empty = its default", text: $profile.antigravityModel)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Menu("Quick pick…") {
-                            ForEach(ModelOption.antigravityPresets) { m in
-                                Button(m.label) { profile.antigravityModel = m.value }
-                            }
-                        }
-                        .font(.callout)
-                        Text("Your Google account's models (`agy models` on the computer). Empty = Antigravity's own default. Effort is part of the model name.")
+                        AntigravityModelMenu(model: $profile.antigravityModel)
+                        Text("Your Google account's models (`agy models` on the computer). Empty = Antigravity's own default.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else if profile.backend == .cursor {
                         TextField("cursor model — empty = auto", text: $profile.cursorModel)
@@ -171,6 +166,10 @@ struct ChatConfigView: View {
                         Text("The quick-pick list is the model table of the claude on your Mac — every version it knows, newest first — so a new model appears once Claude Code there has updated. Pick a full version (e.g. claude-fable-5-2) to pin one exactly; an alias like \"opus\", \"sonnet\" or \"fable\" always means that family's newest. Fable draws from its own weekly quota. A /model typed in the chat changes this setting too.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                }
+
+                if profile.backend == .antigravity {
+                    AntigravityEffortSection(model: $profile.antigravityModel, effort: $profile.antigravityEffort)
                 }
 
                 if profile.backend.hasEffort { Section("Effort (reasoning depth)") {
@@ -354,6 +353,91 @@ struct CodexSpeedRow: View {
             }
             Text("Codex's own speed tier for this model, as its table describes it. Starts from your Mac's codex config (\(menu.codexServiceTier.isEmpty || menu.codexServiceTier == "default" ? "standard" : "Fast")); the switch sets it for this conversation.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Antigravity: a model, then its effort
+
+/// Antigravity's "Quick pick…": one line a model. A model agy lists at several
+/// efforts is ONE line here — its effort is the choice under it — and a row of
+/// its own is named as agy names it. Picking a model keeps the effort in use
+/// where the new model has it. A computer whose scripts do not group the rows
+/// (older ones) gets the flat list it always got.
+struct AntigravityModelMenu: View {
+    @Binding var model: String
+    var title = "Quick pick…"
+    @ObservedObject private var menu = ModelMenuStore.shared
+
+    var body: some View {
+        Menu(title) {
+            if menu.antigravityFamilies.isEmpty {
+                ForEach(menu.antigravity) { m in Button(m.label) { model = m.value } }
+            } else {
+                Button("Antigravity default (empty)") { model = "" }
+                ForEach(menu.antigravityFamilies) { f in
+                    Button(f.name) { model = f.pick(from: model.trimmingCharacters(in: .whitespaces), in: menu.antigravityFamilies) }
+                }
+            }
+        }
+        .font(.callout)
+    }
+}
+
+/// The effort of the model in the field, as a picker over the efforts THAT
+/// model has on this account (they differ: one has four, another three).
+/// Choosing one changes the model id asked for — to agy the effort is part of
+/// the id. Nothing is drawn for a row of its own or an id typed by hand.
+struct AntigravityLevelPicker: View {
+    @Binding var model: String
+    var title = "Effort"
+    @ObservedObject private var menu = ModelMenuStore.shared
+
+    static func label(_ level: String) -> String {
+        EffortOption.all.first { $0.value == level }?.label ?? level
+    }
+
+    var body: some View {
+        let id = model.trimmingCharacters(in: .whitespaces)
+        if let at = AntigravityFamily.locate(id, in: menu.antigravityFamilies), !at.family.efforts.isEmpty {
+            Picker(title, selection: Binding(
+                get: { at.level },
+                set: { model = AntigravityFamily.model(id, at: $0, in: menu.antigravityFamilies) })) {
+                ForEach(at.family.efforts, id: \.level) { e in Text(Self.label(e.level)).tag(e.level) }
+            }
+            .accessibilityIdentifier("antigravity-effort")
+        }
+    }
+}
+
+/// The conversation's "Effort" section for Antigravity. With a model picked:
+/// that model's own efforts. With none: any of agy's levels, sent as an effort
+/// alone — agy then runs its default model at it. Absent for a row of its own.
+struct AntigravityEffortSection: View {
+    @Binding var model: String
+    @Binding var effort: String
+    @ObservedObject private var menu = ModelMenuStore.shared
+
+    var body: some View {
+        let id = model.trimmingCharacters(in: .whitespaces)
+        if id.isEmpty {
+            Section("Effort (reasoning depth)") {
+                Picker("Effort", selection: $effort) {
+                    Text("Default").tag("")
+                    ForEach(AntigravityFamily.levels, id: \.self) { Text(AntigravityLevelPicker.label($0)).tag($0) }
+                    // One saved earlier that is not among agy's stays visible, never silently swapped.
+                    if !effort.isEmpty, !AntigravityFamily.levels.contains(effort) { Text(effort).tag(effort) }
+                }
+                .accessibilityIdentifier("antigravity-effort")
+                Text("No model is picked, so Antigravity runs its own default model — at this effort.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if let at = AntigravityFamily.locate(id, in: menu.antigravityFamilies), !at.family.efforts.isEmpty {
+            Section("Effort (reasoning depth)") {
+                AntigravityLevelPicker(model: $model)
+                Text("The efforts \(at.family.name) has on your account. To Antigravity the effort is part of the model's name, so this changes the model asked for (now \(id)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

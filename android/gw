@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# ./gw <gradle arguments> — the wrapper, with the JDK and the Android SDK found
+# where Homebrew puts them when the environment does not already say.
+#     brew install openjdk@21 && brew install --cask android-commandlinetools
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${JAVA_HOME:=$( [ -d /opt/homebrew/opt/openjdk@21 ] && echo /opt/homebrew/opt/openjdk@21 )}"
+: "${ANDROID_HOME:=$( [ -d /opt/homebrew/share/android-commandlinetools ] && echo /opt/homebrew/share/android-commandlinetools )}"
+export JAVA_HOME ANDROID_HOME
+exec "$here/gradlew" -p "$here" "$@"

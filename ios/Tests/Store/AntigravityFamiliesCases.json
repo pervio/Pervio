@@ -1,0 +1,239 @@
+{
+  "about": "Antigravity's models as the phones show them: a model, then its effort. `rows` is what `agy models` prints (id, label); `families` is what the computer makes of them (server/bin/_pervio_agy.py families() — server/tests/test_antigravity.py holds this file to it); `cases` is what each app must make of a choice. Read by the iOS tests and by the Android ones.",
+  "rows": [
+    {
+      "id": "gemini-4-neon-high",
+      "note": "Gemini 4 Neon (High)"
+    },
+    {
+      "id": "gemini-4-neon-xhigh",
+      "note": "Gemini 4 Neon (XHigh)"
+    },
+    {
+      "id": "gemini-4-neon-medium",
+      "note": "Gemini 4 Neon (Medium)"
+    },
+    {
+      "id": "gemini-4-neon-low",
+      "note": "Gemini 4 Neon (Low)"
+    },
+    {
+      "id": "gemini-4-carbon-medium",
+      "note": "Gemini 4 Carbon (Medium)"
+    },
+    {
+      "id": "gemini-4-carbon-high",
+      "note": "Gemini 4 Carbon (High)"
+    },
+    {
+      "id": "gemini-4-carbon-low",
+      "note": "Gemini 4 Carbon (Low)"
+    },
+    {
+      "id": "gemini-pro-orchestrator-neon",
+      "note": "Orchestrator (Neon)"
+    },
+    {
+      "id": "gemini-pro-orchestrator",
+      "note": "Orchestrator (Carbon)"
+    },
+    {
+      "id": "claude-opus-5-5-low",
+      "note": "Claude Opus 5.5 (Low)"
+    },
+    {
+      "id": "claude-opus-5-5-medium",
+      "note": "Claude Opus 5.5 (Medium)"
+    },
+    {
+      "id": "claude-opus-5-5-high",
+      "note": "Claude Opus 5.5 (High)"
+    }
+  ],
+  "families": [
+    {
+      "key": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "first": "high",
+      "efforts": [
+        {
+          "level": "low",
+          "id": "gemini-4-neon-low"
+        },
+        {
+          "level": "medium",
+          "id": "gemini-4-neon-medium"
+        },
+        {
+          "level": "high",
+          "id": "gemini-4-neon-high"
+        },
+        {
+          "level": "xhigh",
+          "id": "gemini-4-neon-xhigh"
+        }
+      ]
+    },
+    {
+      "key": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "first": "medium",
+      "efforts": [
+        {
+          "level": "low",
+          "id": "gemini-4-carbon-low"
+        },
+        {
+          "level": "medium",
+          "id": "gemini-4-carbon-medium"
+        },
+        {
+          "level": "high",
+          "id": "gemini-4-carbon-high"
+        }
+      ]
+    },
+    {
+      "key": "gemini-pro-orchestrator-neon",
+      "name": "Orchestrator (Neon)",
+      "first": "",
+      "efforts": []
+    },
+    {
+      "key": "gemini-pro-orchestrator",
+      "name": "Orchestrator (Carbon)",
+      "first": "",
+      "efforts": []
+    },
+    {
+      "key": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "first": "low",
+      "efforts": [
+        {
+          "level": "low",
+          "id": "claude-opus-5-5-low"
+        },
+        {
+          "level": "medium",
+          "id": "claude-opus-5-5-medium"
+        },
+        {
+          "level": "high",
+          "id": "claude-opus-5-5-high"
+        }
+      ]
+    }
+  ],
+  "cases": {
+    "locate": [
+      {
+        "model": "gemini-4-neon-high",
+        "family": "gemini-4-neon",
+        "level": "high",
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      },
+      {
+        "model": "gemini-4-carbon-low",
+        "family": "gemini-4-carbon",
+        "level": "low",
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "model": "gemini-pro-orchestrator-neon",
+        "family": "gemini-pro-orchestrator-neon",
+        "level": "",
+        "levels": []
+      },
+      {
+        "model": "gemini-pro-orchestrator",
+        "family": "gemini-pro-orchestrator",
+        "level": "",
+        "levels": []
+      },
+      {
+        "model": "something-typed-by-hand",
+        "family": null,
+        "level": "",
+        "levels": []
+      },
+      {
+        "model": "gemini-4-neon",
+        "family": null,
+        "level": "",
+        "levels": []
+      },
+      {
+        "model": "",
+        "family": null,
+        "level": "",
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    ],
+    "pick": [
+      {
+        "family": "gemini-4-neon",
+        "from": "",
+        "model": "gemini-4-neon-high",
+        "why": "nothing chosen before: the effort agy lists first for it"
+      },
+      {
+        "family": "gemini-4-carbon",
+        "from": "gemini-4-neon-low",
+        "model": "gemini-4-carbon-low",
+        "why": "the effort in use is kept where the new model has it"
+      },
+      {
+        "family": "gemini-4-carbon",
+        "from": "gemini-4-neon-xhigh",
+        "model": "gemini-4-carbon-medium",
+        "why": "Carbon has no xhigh: its first"
+      },
+      {
+        "family": "gemini-pro-orchestrator",
+        "from": "gemini-4-neon-high",
+        "model": "gemini-pro-orchestrator",
+        "why": "a row of its own is asked for by its own id"
+      },
+      {
+        "family": "claude-opus-5-5",
+        "from": "gemini-pro-orchestrator",
+        "model": "claude-opus-5-5-low",
+        "why": "coming from a row without efforts: its first"
+      }
+    ],
+    "level": [
+      {
+        "from": "gemini-4-neon-high",
+        "level": "low",
+        "model": "gemini-4-neon-low"
+      },
+      {
+        "from": "claude-opus-5-5-low",
+        "level": "high",
+        "model": "claude-opus-5-5-high"
+      },
+      {
+        "from": "gemini-4-carbon-high",
+        "level": "xhigh",
+        "model": "gemini-4-carbon-high",
+        "why": "a level the model does not have changes nothing"
+      }
+    ]
+  }
+}

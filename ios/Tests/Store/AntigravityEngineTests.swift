@@ -193,6 +193,112 @@ final class AntigravityEngineTests: XCTestCase {
         XCTAssertEqual(s.antigravity.map(\.value), ["", "x"])
     }
 
+    // MARK: - a model, then its effort
+
+    private struct FamiliesCases: Decodable {
+        struct Row: Decodable { let id: String; let note: String }
+        struct Locate: Decodable { let model: String; let family: String?; let level: String; let levels: [String] }
+        struct Pick: Decodable { let family: String; let from: String; let model: String }
+        struct Level: Decodable { let from: String; let level: String; let model: String }
+        struct Cases: Decodable { let locate: [Locate]; let pick: [Pick]; let level: [Level] }
+        let rows: [Row]; let families: [AntigravityFamily]; let cases: Cases
+    }
+
+    /// The cases both apps are held to (AntigravityFamiliesCases.json; its
+    /// `families` are what the computer makes of its `rows` — the server's
+    /// own suite holds the file to that).
+    private func familiesCases() throws -> FamiliesCases {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "AntigravityFamiliesCases", withExtension: "json"))
+        return try JSONDecoder().decode(FamiliesCases.self, from: Data(contentsOf: url))
+    }
+
+    func testAModelAndItsEffortAreTwoChoicesOverTheIdsAgyPrinted() throws {
+        let doc = try familiesCases()
+        let fams = doc.families
+        XCTAssertEqual(fams.map(\.key), ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "claude-opus-5-5"])
+        XCTAssertFalse(doc.cases.locate.isEmpty || doc.cases.pick.isEmpty || doc.cases.level.isEmpty, "the cases were read")
+        for c in doc.cases.locate {
+            let at = AntigravityFamily.locate(c.model, in: fams)
+            XCTAssertEqual(at?.family.key, c.family, "the model of \(c.model)")
+            XCTAssertEqual(at?.level ?? "", c.level, "the effort of \(c.model)")
+            XCTAssertEqual(AntigravityFamily.levels(for: c.model, in: fams), c.levels, "the efforts to choose from for \(c.model)")
+        }
+        for c in doc.cases.pick {
+            let f = try XCTUnwrap(fams.first { $0.key == c.family }, c.family)
+            XCTAssertEqual(f.pick(from: c.from, in: fams), c.model, "picking \(c.family) while \(c.from) is in use")
+        }
+        for c in doc.cases.level {
+            XCTAssertEqual(AntigravityFamily.model(c.from, at: c.level, in: fams), c.model, "\(c.from) at \(c.level)")
+        }
+        // Whatever is chosen, what is asked of agy is an id agy printed.
+        let printed = Set(doc.rows.map(\.id))
+        for f in fams {
+            for from in ["", "gemini-4-neon-xhigh", "gemini-pro-orchestrator"] {
+                XCTAssertTrue(printed.contains(f.pick(from: from, in: fams)), "\(f.key) from \(from)")
+            }
+        }
+    }
+
+    func testTheFamiliesComeAndGoWithTheListTheyWereMadeFrom() throws {
+        let doc = try familiesCases()
+        let suite = "antigravity-families-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let s = ModelMenuStore(defaults: defaults)
+        XCTAssertTrue(s.antigravityFamilies.isEmpty, "before any computer has answered: none, and the flat list is what is shown")
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "AntigravityFamiliesCases", withExtension: "json"))
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let paper = try JSONSerialization.data(withJSONObject: ["v": 1, "chat": ["antigravity": raw["rows"], "antigravityFamilies": raw["families"]]])
+        XCTAssertTrue(s.apply(paper))
+        XCTAssertEqual(s.antigravityFamilies, doc.families)
+        XCTAssertEqual(s.antigravity.count, doc.rows.count + 1, "the flat list is still there, for a field typed by hand and for older pages")
+        // Kept across a launch, like the rest of the menu.
+        XCTAssertEqual(ModelMenuStore(defaults: defaults).antigravityFamilies, doc.families)
+        // A computer whose scripts list the models but do not group them: its
+        // list is taken, and the first computer's families do not stay beside it.
+        XCTAssertTrue(s.apply(Data(#"{"v":1,"chat":{"antigravity":[{"id":"x-high","note":"X (High)"}]}}"#.utf8)))
+        XCTAssertTrue(s.antigravityFamilies.isEmpty)
+        XCTAssertEqual(s.antigravity.map(\.value), ["", "x-high"])
+        // Not signed in there: both empty.
+        XCTAssertTrue(s.apply(paper))
+        XCTAssertTrue(s.apply(Data(#"{"v":1,"chat":{"antigravity":[],"antigravityFamilies":[]}}"#.utf8)))
+        XCTAssertTrue(s.antigravityFamilies.isEmpty)
+    }
+
+    func testAnEffortGoesAloneAndOnlyWhenNoModelIsPicked() throws {
+        var p = TestFactory.profile()
+        p.backend = .antigravity
+        p.effort = "max"                     // Claude's own effort must not travel
+        p.codexEffort = "minimal"            // nor Codex's
+        p.antigravityEffort = "high"
+        p.antigravityModel = ""
+        XCTAssertEqual(p.activeEffort, "high")
+        for cmd in [SSHService().buildChatCommand(profile: p, prompt: "hi", resume: nil, approveSid: nil, pervioContext: false, language: .english),
+                    SSHService().buildStartRunCommand(profile: p, prompt: "hi", resume: nil, pervioContext: false)] {
+            XCTAssertTrue(cmd.contains("--effort 'high'") || cmd.contains("--effort high"), cmd)
+            XCTAssertFalse(cmd.contains("--model"), "no model picked, none named: \(cmd)")
+            XCTAssertFalse(cmd.contains("max") || cmd.contains("minimal"), cmd)
+        }
+        // A picked model names its own effort: agy refuses another beside it.
+        p.antigravityModel = "gemini-4-neon-low"
+        XCTAssertEqual(p.activeEffort, "")
+        XCTAssertFalse(SSHService().buildChatCommand(profile: p, prompt: "hi", resume: nil, approveSid: nil, pervioContext: false, language: .english).contains("--effort"))
+        XCTAssertFalse(SSHService().buildStartRunCommand(profile: p, prompt: "hi", resume: nil, pervioContext: false).contains("--effort"))
+        // The other engines send what they sent.
+        p.backend = .claude; XCTAssertEqual(p.activeEffort, "max")
+        p.backend = .codex; XCTAssertEqual(p.activeEffort, "minimal")
+        p.backend = .cursor; XCTAssertEqual(p.activeEffort, "")
+        // Kept per conversation, and per computer; older saved data has no such field.
+        p.backend = .antigravity; p.antigravityModel = ""
+        var other = TestFactory.profile()
+        ConvParams(p).apply(to: &other)
+        XCTAssertEqual(other.antigravityEffort, "high")
+        let old = try JSONDecoder().decode(ConvParams.self, from: Data(#"{"model":"m","effort":"","runMode":true,"permissionMode":"auto","antigravityModel":""}"#.utf8))
+        old.apply(to: &other)
+        XCTAssertEqual(other.antigravityEffort, "high", "a conversation saved before the field existed changes nothing")
+        XCTAssertEqual(try JSONDecoder().decode(ServerProfile.self, from: try JSONEncoder().encode(p)).antigravityEffort, "high")
+    }
+
     func testTheComputerSaysWhetherItHasAntigravity() {
         let with = EngineProbe.parse(#"{"claude": "", "codex": "", "cursor": "", "antigravity": "/opt/homebrew/bin/agy", "tmux": ""}"#)
         XCTAssertEqual(with?.has(.antigravity), true)
@@ -222,18 +328,30 @@ final class AntigravityEngineTests: XCTestCase {
             @State var profile: ServerProfile
             var body: some View { ChatConfigView(profile: $profile) }
         }
-        let host = UIHostingController(rootView: Host(profile: p).environmentObject(AppStore()).environment(\.colorScheme, .dark))
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let w = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: .zero)
-        w.frame = CGRect(x: 0, y: 0, width: 390, height: 1500)
-        w.rootViewController = host
-        w.makeKeyAndVisible()
-        host.view.frame = w.bounds
-        try await Task.sleep(nanoseconds: 1_200_000_000)
-        let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
-        XCTAssertNotNil(picture.pngData())
-        if keep { try picture.pngData()?.write(to: out.appendingPathComponent("settings-antigravity.png")) }
-        w.isHidden = true
+        // The menu as a signed-in computer sends it (the shared cases' rows and families), in memory only; put
+        // back to "no computer has answered" afterwards so no other test sees it.
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "AntigravityFamiliesCases", withExtension: "json"))
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let paper = try JSONSerialization.data(withJSONObject: ["v": 1, "chat": ["antigravity": raw["rows"], "antigravityFamilies": raw["families"]]])
+        XCTAssertTrue(ModelMenuStore.shared.apply(paper, persist: false))
+        defer { _ = ModelMenuStore.shared.apply(Data(#"{"v":1,"chat":{"antigravity":[],"antigravityFamilies":[]}}"#.utf8), persist: false) }
+        // Twice: a model picked (its own efforts under it), and none (agy's levels, sent alone).
+        var none = p
+        none.antigravityModel = ""; none.antigravityEffort = "high"
+        for (name, profile) in [("settings-antigravity", p), ("settings-antigravity-default", none)] {
+            let host = UIHostingController(rootView: Host(profile: profile).environmentObject(AppStore()).environment(\.colorScheme, .dark))
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let w = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: .zero)
+            w.frame = CGRect(x: 0, y: 0, width: 390, height: 1500)
+            w.rootViewController = host
+            w.makeKeyAndVisible()
+            host.view.frame = w.bounds
+            try await Task.sleep(nanoseconds: 1_200_000_000)
+            let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+            XCTAssertNotNil(picture.pngData())
+            if keep { try picture.pngData()?.write(to: out.appendingPathComponent(name + ".png")) }
+            w.isHidden = true
+        }
     }
 
     // MARK: - what the words of a failure draw

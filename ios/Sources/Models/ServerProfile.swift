@@ -137,7 +137,7 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
         case id, name, host, port, username, projectDir, authKind
         case pinnedHostKey, permissionMode, model, effort, runMode, launcherDir, backend
         case codexModel, codexEffort, codexSandbox, codexReviewer, codexServiceTier
-        case cursorModel, antigravityModel, provider
+        case cursorModel, antigravityModel, antigravityEffort, provider
         case route
     }
 
@@ -207,6 +207,11 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
     /// Antigravity's own model ids (gemini-4-neon-high, claude-opus-5-5-low… —
     /// `agy models`). Empty = Antigravity's own default.
     var antigravityModel: String = ""
+    /// Antigravity's effort when NO model is picked (agy then runs its default
+    /// model at this effort: low | medium | high | xhigh | max; "" = its own).
+    /// With a model picked the effort is part of the model's id and this is
+    /// not sent — agy refuses an effort beside a model that names another.
+    var antigravityEffort: String = ""
     /// A third-party provider by name (the Mac's roster, pervio-provider) for
     /// Claude or Codex. Empty = the engine's own account. Cursor ignores it.
     var provider: String = ""
@@ -394,6 +399,20 @@ struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
         case .antigravity: return antigravityModel
         }
     }
+
+    /// The effort to send with a turn of the active engine ("" = none): each
+    /// engine's own. Cursor has none. Antigravity's goes only when no model is
+    /// picked — a picked model's id already names its effort, and agy refuses
+    /// an effort beside a model that names another.
+    var activeEffort: String {
+        switch backend {
+        case .claude: return effort
+        case .codex:  return codexEffort
+        case .cursor: return ""
+        case .antigravity:
+            return antigravityModel.trimmingCharacters(in: .whitespaces).isEmpty ? antigravityEffort : ""
+        }
+    }
 }
 
 extension ServerProfile {
@@ -425,6 +444,7 @@ extension ServerProfile {
         if let v = try? c.decode(String.self, forKey: .codexServiceTier) { codexServiceTier = v }
         if let v = try? c.decode(String.self, forKey: .cursorModel) { cursorModel = v }
         if let v = try? c.decode(String.self, forKey: .antigravityModel) { antigravityModel = v }
+        if let v = try? c.decode(String.self, forKey: .antigravityEffort) { antigravityEffort = v }
         if let v = try? c.decode(String.self, forKey: .provider) { provider = v }
 
         // The route, or the single jump host it grew out of. A profile written

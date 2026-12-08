@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+*.jks
+*.keystore
+app/google-services.json
+*firebase-adminsdk*.json
+*service-account*.json

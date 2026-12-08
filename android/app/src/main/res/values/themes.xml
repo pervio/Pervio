@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What the window shows before the first page is drawn: the page's own
+         ground, so that opening the app is not a flash of another colour. The
+         app is dark only, as the iOS app is, whatever the phone is set to. -->
+    <style name="Theme.Pervio" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+    <color name="ground">#1A1916</color>
+</resources>

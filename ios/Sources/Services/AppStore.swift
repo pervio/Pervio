@@ -19,13 +19,14 @@ struct ConvParams: Codable, Equatable {
     var cursorModel: String?
     var provider: String?
     var antigravityModel: String?
+    var antigravityEffort: String?
 
     init(_ p: ServerProfile) {
         model = p.model; effort = p.effort; runMode = p.runMode; permissionMode = p.permissionMode
         codexModel = p.codexModel; codexEffort = p.codexEffort; codexSandbox = p.codexSandbox
         codexReviewer = p.codexReviewer; codexServiceTier = p.codexServiceTier
         cursorModel = p.cursorModel; provider = p.provider
-        antigravityModel = p.antigravityModel
+        antigravityModel = p.antigravityModel; antigravityEffort = p.antigravityEffort
     }
     func apply(to p: inout ServerProfile) {
         // runMode is recorded but NOT applied: Chat/Run is the person's own
@@ -40,6 +41,7 @@ struct ConvParams: Codable, Equatable {
         if let codexServiceTier { p.codexServiceTier = codexServiceTier }
         if let cursorModel { p.cursorModel = cursorModel }
         if let antigravityModel { p.antigravityModel = antigravityModel }
+        if let antigravityEffort { p.antigravityEffort = antigravityEffort }
         if let provider { p.provider = provider }
     }
 }

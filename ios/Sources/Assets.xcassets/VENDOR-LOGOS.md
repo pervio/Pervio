@@ -33,3 +33,9 @@ parser does not take), commit fa2d80f of 2026-04-09, fetched 2026-12-07, filled
 white like the Codex engine icon beside it. Stripped to viewBox + the one path.
 It is Google's trademark, used only to identify that engine in the picker and
 the conversation list.
+
+The Android app carries the same marks (2026-12-08): each drawing here, turned
+into a vector drawable (`android/app/src/main/res/drawable/vendor_*.xml`, and
+`agent_*.xml` for the engines) — the path data unchanged but for its spelling,
+an arc's two flags written apart, which Android's reader needs. That app is
+dark only, so of a mark drawn twice it carries the dark-page drawing.

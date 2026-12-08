@@ -34,6 +34,9 @@ final class ModelMenuStore: ObservableObject {
             /// The account's own list from `agy models`; [] when the computer has
             /// no Antigravity or it is not signed in (2026-12-07).
             let antigravity: [Entry]?
+            /// The same rows grouped: a model and its efforts (2026-12-08). Absent
+            /// from a computer whose scripts are older — the flat list still serves.
+            let antigravityFamilies: [AntigravityFamily]?
             /// Claude's effort levels as `claude --help` lists them; codex's
             /// config.toml speed tier and model (2026-10-19).
             let claudeEfforts: [String]?; let codexServiceTier: String?; let codexDefaultModel: String?
@@ -50,6 +53,9 @@ final class ModelMenuStore: ObservableObject {
     /// Antigravity's menu is the account's own too (`agy models`); "" = its
     /// own default. With none listed, the default is all there is to pick.
     @Published private(set) var antigravity: [ModelOption]
+    /// The same menu as families (a model, then its effort); empty when the
+    /// computer's scripts do not say, and the flat list is then what is shown.
+    @Published private(set) var antigravityFamilies: [AntigravityFamily] = []
     @Published private(set) var tiers: [WorkflowModelTier]
     @Published private(set) var recommended: String
     /// Claude's levels, from the CLI's own help on the Mac (2026-10-19).
@@ -114,6 +120,9 @@ final class ModelMenuStore: ObservableObject {
             // keep another computer's models.
             antigravity = ModelOption.builtinAntigravityPresets
                 + ag.filter { !$0.id.isEmpty }.map { ModelOption(value: $0.id, label: Self.label($0)) }
+            // The families go with the list they were made from: a computer that
+            // sends the list without them (older scripts) clears them too.
+            antigravityFamilies = p.chat?.antigravityFamilies ?? []
             touched = true
         }
         if let t = p.tiers, !t.isEmpty {

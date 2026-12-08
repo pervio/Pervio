@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- The mark the iOS app shows for Cursor (Assets.xcassets/cursor): a plain cube. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M12 2.6 L20.2 7.3 v9.4 L12 21.4 L3.8 16.7 V7.3 z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M12 12 L20.2 7.3 M12 12 L3.8 7.3 M12 12 v9.4" />
+</vector>

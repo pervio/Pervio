@@ -18,6 +18,12 @@ final class CursorModelVendorTests: XCTestCase {
             ("cursor-grok-4.5-high", "grok"),            // Cursor's hosted copy of a vendor's model
             ("deepseek-v4", "deepseek"),
             ("kimi-k2.5", "kimi"),
+            // Antigravity's list (`agy models`, 2026-12-07): Google's own and the Claude models it also runs
+            ("gemini-4-neon-high", "gemini"),
+            ("gemini-4-carbon-low", "gemini"),
+            ("gemini-pro-orchestrator", "gemini"),
+            ("claude-opus-5-5-high", "anthropic"),
+            ("claude-sonnet-5-5-medium", "anthropic"),
             ("auto", nil),                                // Cursor's router
             ("composer-2.5", nil),                        // Cursor's own model
             ("", nil),

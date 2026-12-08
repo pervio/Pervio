@@ -902,7 +902,7 @@ final class SSHService {
         // gpt-5.x vs Cursor's menu); send the one matching the active backend so a
         // Claude id never reaches codex and vice-versa. Cursor has no effort knob.
         let model = profile.activeModel
-        let effort = profile.backend == .codex ? profile.codexEffort : (profile.backend.hasEffort ? profile.effort : "")
+        let effort = profile.activeEffort
         if !model.isEmpty { parts += ["--model", shq(model)] }
         if !effort.isEmpty { parts += ["--effort", shq(effort)] }
         // Per-tool Allow/Deny bridge: Claude and Codex (app-server, 2026-10-18).
@@ -1332,7 +1332,7 @@ final class SSHService {
         // Each backend has its own model/effort namespace; send the one matching
         // the active backend so a Claude id never reaches codex and vice-versa.
         let model = profile.activeModel
-        let effort = profile.backend == .codex ? profile.codexEffort : (profile.backend.hasEffort ? profile.effort : "")
+        let effort = profile.activeEffort
         if !model.isEmpty { parts += ["--model", shq(model)] }
         if !effort.isEmpty { parts += ["--effort", shq(effort)] }
         for d in extraDirs where !d.isEmpty { parts += ["--extra-dir", shq(d)] }

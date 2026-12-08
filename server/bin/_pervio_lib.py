@@ -473,6 +473,12 @@ def antigravity_models():
     loaded as the two launchers that use it load it: leaving no bytecode of it
     behind (a Python that keeps bytecode beside the source would otherwise put
     a __pycache__ entry for it among the installed scripts)."""
+    return _antigravity()[0]
+
+
+def _antigravity():
+    """(the menu, the same menu as families — see _pervio_agy.families). Both
+    from one ask of agy, so the two always describe the same list."""
     import sys
     try:
         was, sys.dont_write_bytecode = sys.dont_write_bytecode, True
@@ -480,9 +486,10 @@ def antigravity_models():
             import _pervio_agy
         finally:
             sys.dont_write_bytecode = was
-        return _pervio_agy.models()
+        rows = _pervio_agy.models()
+        return rows, _pervio_agy.families(rows)
     except Exception:           # noqa: BLE001
-        return []
+        return [], []
 
 
 def models_menu():
@@ -494,7 +501,10 @@ def models_menu():
     chat["codexServiceTier"] = codex_service_tier()
     chat["codexDefaultModel"] = _codex_config_model()
     chat["cursor"] = cursor_models()
-    chat["antigravity"] = antigravity_models()
+    # The flat list is what the phones have read since the engine was added (and
+    # what an app from before the families still reads); the families are the
+    # same rows grouped, for the two-level choice — model, then effort.
+    chat["antigravity"], chat["antigravityFamilies"] = _antigravity()
     return {"v": 1, "tiers": dict(MODEL_TIERS), "chat": chat}
 
 

@@ -1254,22 +1254,18 @@ struct WorkflowStepEditorView: View {
         .listRowBackground(Palette.surface)
     }
 
-    // MARK: Antigravity knobs — its own model ids and three ways to run; no effort
+    // MARK: Antigravity knobs — its own models (each with its own efforts) and three ways to run
 
     @ViewBuilder private var antigravitySections: some View {
         Section {
             TextField("antigravity model (empty = its default)", text: $step.antigravityModel)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
-            Menu("Quick pick…") {
-                ForEach(ModelOption.antigravityPresets) { m in
-                    Button(m.label) { step.antigravityModel = m.value }
-                }
-            }
-            .font(.callout)
+            AntigravityModelMenu(model: $step.antigravityModel)
+            AntigravityLevelPicker(model: $step.antigravityModel)
         } header: {
             Text("Model")
         } footer: {
-            Text("Your Google account's models (`agy models` on the computer). Empty = Antigravity's own default; effort is part of the model name.")
+            Text("Your Google account's models (`agy models` on the computer), each with the efforts it has. Empty = Antigravity's own default.")
         }
         .listRowBackground(Palette.surface)
 

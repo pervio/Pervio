@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The web preview shows a page of the computer's through a pipe that ends on this phone's own loopback, and a
+  development server there is plain http. So plain http is allowed to this phone itself and to nothing else:
+  every other address keeps the rule that it must be encrypted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

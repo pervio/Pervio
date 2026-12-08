@@ -495,6 +495,46 @@ def find_cli():
     return ""
 
 
+LEVELS = ("low", "medium", "high", "xhigh", "max")      # agy's own --effort values, weakest first
+_LEVEL_LABEL = re.compile(r"\A(.*\S)\s*\((low|medium|high|xhigh|max)\)\Z", re.I)
+
+
+def families(rows):
+    """agy lists a model once for each effort it can run at — "gemini-4-neon-high",
+    "Gemini 4 Neon (High)" — and the phones show that as two choices, the model
+    and its effort, as they show the other engines'. [{key, name, first,
+    efforts: [{level, id}]}] in agy's order, a family's efforts weakest first,
+    `first` the effort of the row agy lists first for it.
+
+    A row is put in a family only when BOTH its parts say so: the label ends in
+    "(<an effort>)" and the id ends in "-<that effort>". The family is then the
+    id without that ending, named by the label without the brackets. Any other
+    row — "Orchestrator (Neon)", an id that does not end in its label's effort,
+    a second row for an effort its family has already — stays a row of its own:
+    {key: its id, name: its label, efforts: []}, shown as agy shows it. Nothing
+    is guessed, and a model is always asked for by an id agy itself printed."""
+    order, fam = [], {}
+    ids = {r.get("id") for r in rows if isinstance(r, dict)}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"]:
+            continue
+        mid, label = r["id"], r.get("note") if isinstance(r.get("note"), str) else ""
+        m = _LEVEL_LABEL.match(label)
+        level = m.group(2).lower() if m else ""
+        base = mid[:-len(level) - 1] if level and mid.lower().endswith("-" + level) else ""
+        f = fam.get(base) if base else None
+        if (not base or base in ids or (f is not None and (f["name"] != m.group(1) or any(e["level"] == level for e in f["efforts"])))):
+            order.append({"key": mid, "name": label or mid, "first": "", "efforts": []})
+            continue
+        if f is None:
+            f = fam[base] = {"key": base, "name": m.group(1), "first": level, "efforts": []}
+            order.append(f)
+        f["efforts"].append({"level": level, "id": mid})
+    for f in order:
+        f["efforts"].sort(key=lambda e: LEVELS.index(e["level"]))
+    return order
+
+
 def models(max_age=86400):
     """[{id, note}] from `agy models` — "<id>\\t<label>" lines after a
     "Fetching available models..." line (seen: 20 of them, each family in

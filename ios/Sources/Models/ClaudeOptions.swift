@@ -7,6 +7,61 @@ import Foundation
 /// accepts low/medium/high/xhigh/max via `--effort`. "ultracode" (= xhigh +
 /// dynamic multi-agent workflow orchestration) is NOT a valid `--effort` value
 /// headless; pervio-chat translates it to `--settings '{"ultracode": true}'`.
+/// One of Antigravity's models as the phone shows it. `agy models` lists a
+/// model once for each effort it runs at ("gemini-4-neon-high", "Gemini 4 Neon
+/// (High)"); the computer groups those rows (`_pervio_agy.families`) and the
+/// phone offers two choices, the model and its effort, as for the other
+/// engines. What is asked of agy is always one of the ids it printed: a family
+/// with efforts stands for those ids, a family without is a row of its own
+/// (`key` is then its id). The cases both apps are held to are in
+/// AntigravityFamiliesCases.json.
+struct AntigravityFamily: Identifiable, Hashable, Decodable {
+    struct Effort: Hashable, Decodable { let level: String; let id: String }
+    let key: String
+    let name: String
+    /// The effort of the row agy lists first for this model ("" for a row of its own).
+    let first: String
+    let efforts: [Effort]
+    var id: String { key }
+
+    /// agy's own `--effort` values, weakest first — what can be asked for when
+    /// no model is picked (agy then uses its default model at that effort).
+    static let levels = ["low", "medium", "high", "xhigh", "max"]
+
+    /// Which family a model id belongs to, and at which effort ("" for a row of
+    /// its own). nil for "" (agy's default) and for an id typed by hand.
+    static func locate(_ model: String, in families: [AntigravityFamily]) -> (family: AntigravityFamily, level: String)? {
+        guard !model.isEmpty else { return nil }
+        for f in families {
+            if f.efforts.isEmpty { if f.key == model { return (f, "") } }
+            else if let e = f.efforts.first(where: { $0.id == model }) { return (f, e.level) }
+        }
+        return nil
+    }
+
+    /// The efforts that can be chosen for a model id: its family's; every level
+    /// for "" (no model picked); none for a row of its own or an unknown id.
+    static func levels(for model: String, in families: [AntigravityFamily]) -> [String] {
+        if model.isEmpty { return levels }
+        return locate(model, in: families)?.family.efforts.map(\.level) ?? []
+    }
+
+    /// The id to ask for when this family is picked while `current` is in use:
+    /// the effort in use is kept where this model has it, else the one agy
+    /// lists first; a row of its own is its own id.
+    func pick(from current: String, in families: [AntigravityFamily]) -> String {
+        guard !efforts.isEmpty else { return key }
+        let level = AntigravityFamily.locate(current, in: families)?.level ?? ""
+        return (efforts.first { $0.level == level } ?? efforts.first { $0.level == first } ?? efforts[0]).id
+    }
+
+    /// The id for the same model at another effort; unchanged when the model
+    /// has no such effort (or is not in any family).
+    static func model(_ current: String, at level: String, in families: [AntigravityFamily]) -> String {
+        locate(current, in: families)?.family.efforts.first { $0.level == level }?.id ?? current
+    }
+}
+
 struct EffortOption: Identifiable, Hashable {
     let value: String   // the --effort value ("" = session default)
     let label: String

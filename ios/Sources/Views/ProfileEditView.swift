@@ -160,10 +160,15 @@ struct ProfileEditView: View {
                         }
                         TextField("Antigravity model (empty = its default)", text: $profile.antigravityModel)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Menu("Quick pick model…") {
-                            ForEach(ModelOption.antigravityPresets) { m in Button(m.label) { profile.antigravityModel = m.value } }
+                        AntigravityModelMenu(model: $profile.antigravityModel, title: "Quick pick model…")
+                        if profile.antigravityModel.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Picker("Default effort", selection: $profile.antigravityEffort) {
+                                Text("Default").tag("")
+                                ForEach(AntigravityFamily.levels, id: \.self) { Text(AntigravityLevelPicker.label($0)).tag($0) }
+                            }
+                        } else {
+                            AntigravityLevelPicker(model: $profile.antigravityModel, title: "Default effort")
                         }
-                        .font(.callout)
                     } else if profile.backend == .cursor {
                         Picker("Default run mode", selection: Binding(
                             get: { CursorRunMode.named(profile.permissionMode).id },

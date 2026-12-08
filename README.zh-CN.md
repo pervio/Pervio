@@ -53,6 +53,8 @@ Pervio 是一个轻量级的手机 app，通过 SSH 连接你的电脑，直接�
 
 需要一部 iOS 17 及以上的 iPhone，和一台 Mac 或 Linux 电脑：开启 SSH（Mac 上叫「远程登录」），有 `python3`，Claude Code、Codex、Cursor 至少安装并登录一个，要用终端再装 `tmux`。手机要能连到电脑：同一个 Wi-Fi 就能试，出门在外推荐 [Tailscale](https://tailscale.com)。下面的步骤按 Mac 写。
 
+安卓手机用公测版：安装包在 [Releases 页](https://github.com/pervio/Pervio/releases)，源码在 [`android/`](android/README.md)。
+
 1. 从 TestFlight 装 app：<https://testflight.apple.com/join/EagwZXV1>。
 2. Mac 上：系统设置 → 通用 → 共享 → 打开**远程登录**。
 3. Mac 上：在 Mac 自己的「终端」里装好并登录一个引擎：
