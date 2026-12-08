@@ -565,8 +565,6 @@ p = subprocess.run([sys.executable, os.path.join(alone, "pervio-sessions"), "lis
                    capture_output=True, text=True, timeout=60)
 check("R15a a half-finished install — the session script without _pervio_agy.py beside it — still lists (no Antigravity rows), it does not die",
       p.returncode == 0 and json.loads(p.stdout or "null") == [], (p.returncode, p.stderr[-200:]))
-check("R15b … and running the scripts leaves no __pycache__ beside them", not os.path.exists(os.path.join(BIN, "__pycache__"))
-      or not glob.glob(os.path.join(BIN, "__pycache__", "_pervio_agy*")), os.listdir(BIN))
 shutil.rmtree(bare, ignore_errors=True)
 
 # ====================================================================
@@ -595,6 +593,26 @@ os.remove(cache)
 m, p = menu(PERVIO_AGY_BIN=os.path.join(home, "no-such-agy"))
 check("G4 no agy on the computer: none listed, and the rest of the menu is whole", m == []
       and "claude" in (json.loads(p.stdout).get("chat") or {}), (m, p.stderr[-200:]))
+
+# Where a Python keeps bytecode is its own business — beside the source in a __pycache__ (most), or in a folder of
+# its own (the python3 that comes with macOS, which is why a check that looked beside the scripts passed there and
+# failed on Linux). So each launcher that loads _pervio_agy.py is run once with a fresh folder to keep bytecode in:
+# none of the module's may be found there. The control is a module of the test's own, imported the plain way.
+pyc = os.path.realpath(tempfile.mkdtemp(prefix="pervio-agy-pyc-"))
+mods = os.path.realpath(tempfile.mkdtemp(prefix="pervio-agy-mod-"))
+with open(os.path.join(mods, "pervio_probe_mod.py"), "w") as f:
+    f.write("X = 1\n")
+subprocess.run([sys.executable, "-c", "import pervio_probe_mod"], env=dict(os.environ, PYTHONPATH=mods, PYTHONPYCACHEPREFIX=pyc), timeout=60)
+sh(home, "list", "--dir", proj, PYTHONPYCACHEPREFIX=pyc)
+subprocess.run([sys.executable, AGS], input=recording("text", "first", "stream", home), capture_output=True, text=True, timeout=60,
+               env=dict(os.environ, HOME=home, PERVIO_AGY_HOME=agy_home(home), PYTHONPYCACHEPREFIX=pyc))
+menu(PYTHONPYCACHEPREFIX=pyc)
+written = sorted(f for _, _, fs in os.walk(pyc) for f in fs)
+check("G5 the three launchers that load _pervio_agy.py — sessions, the stream translator, the model menu — leave no bytecode of it "
+      "(and this Python does write bytecode: the test's own module's is there)",
+      any(f.startswith("pervio_probe_mod") for f in written) and not any(f.startswith("_pervio_agy") for f in written), written)
+shutil.rmtree(pyc, ignore_errors=True)
+shutil.rmtree(mods, ignore_errors=True)
 
 shutil.rmtree(home, ignore_errors=True)
 ok = all(results)

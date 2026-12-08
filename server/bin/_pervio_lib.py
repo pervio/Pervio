@@ -469,9 +469,17 @@ def antigravity_models():
     and cached for a day by _pervio_agy. There is no shipped fallback: which
     models an account has is the account's business, and with none listed the
     phone offers "the agent's own default", which is always true. Never raises
-    — a copy of these scripts without the module lists none."""
+    — a copy of these scripts without the module lists none. The module is
+    loaded as the two launchers that use it load it: leaving no bytecode of it
+    behind (a Python that keeps bytecode beside the source would otherwise put
+    a __pycache__ entry for it among the installed scripts)."""
+    import sys
     try:
-        import _pervio_agy
+        was, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            import _pervio_agy
+        finally:
+            sys.dont_write_bytecode = was
         return _pervio_agy.models()
     except Exception:           # noqa: BLE001
         return []
